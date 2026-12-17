@@ -10,6 +10,7 @@ import type {
   StreamTextEvent,
   StreamWorkKind,
 } from "@/bindings";
+import HandyMascot from "@/components/icons/HandyMascot";
 import { NoticeBadgeIcon } from "@/components/icons/NoticeBadgeIcon";
 import i18n, { syncLanguageFromSettings } from "@/i18n";
 import { noticeDisplay } from "@/lib/notices";
@@ -312,10 +313,22 @@ const RecordingOverlay: React.FC = () => {
 
   // dot (left) | waveform (center) | timer + cancel (right) — same structure for
   // pill & panel, so the Live morph is a pure width change.
+  // How loud the user is right now (0..1); the mascot squashes and stretches
+  // with it, so it looks like it is talking along.
+  const talk = Math.min(
+    1,
+    Math.pow(levels.reduce((a, b) => a + b, 0) / levels.length, 0.7) * 2.2,
+  );
+
   const listeningRow = (showTimer: boolean, showCancel: boolean) => (
     <div className="sbase">
       <div className="sbase-l">
-        <span className={`sdot ${captureReady ? "ready" : "arming"}`} />
+        <HandyMascot
+          className={`smascot ${captureReady ? "ready" : "arming"}`}
+          style={{
+            transform: `rotate(-8deg) scale(${1 - talk * 0.07}, ${1 + talk * 0.2})`,
+          }}
+        />
       </div>
       {waveform}
       <div className="sbase-r">

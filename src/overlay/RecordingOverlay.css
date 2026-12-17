@@ -478,3 +478,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The mascot stands in for the dot while recording and moves with the voice. */
+.smascot {
+  height: 26px;
+  width: auto;
+  flex: none;
+  transform-origin: 50% 90%;
+  transition:
+    transform 90ms ease-out,
+    opacity 180ms ease;
+}
+.smascot.arming {
+  opacity: 0.45;
+}

@@ -1,9 +1,16 @@
 /** Handy's mascot; the outline and face follow the theme (`mascot-line`). */
-const HandyMascot = ({ className = "" }: { className?: string }) => {
+const HandyMascot = ({
+  className = "",
+  style,
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+}) => {
   return (
     <svg
       viewBox="0 0 151 165"
       className={className}
+      style={style}
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
