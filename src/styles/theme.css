@@ -14,12 +14,12 @@
      in App.css reference these, so a hex value lives in exactly one place. */
   --light-color-text: #0f0f0f;
   --light-color-background: #fbfbfb;
-  --light-color-logo-primary: #faa2ca;
+  --light-color-logo-primary: #93c5fd;
   --light-color-logo-stroke: #382731;
 
   --dark-color-text: #fbfbfb;
   --dark-color-background: #2c2b29;
-  --dark-color-logo-primary: #f28cbb;
+  --dark-color-logo-primary: #7ab0f5;
 
   /* Status colors. Each has a -wash tint below. */
   --light-color-warning: #d97706;
@@ -127,7 +127,7 @@
   );
 
   /* Tokens that do not change between light and dark */
-  --color-background-ui: #da5893;
+  --color-background-ui: #3b82f6;
   --color-mid-gray: #808080;
 
   /* Active palette — defaults to light, follows the OS via the media query
@@ -253,15 +253,15 @@
   :root {
     --dark-color-demo-window: #343332;
     --light-demo-wallpaper:
-      radial-gradient(110% 80% at 90% 105%, #fbcfe3 0%, transparent 60%),
+      radial-gradient(110% 80% at 90% 105%, #c7e0fc 0%, transparent 60%),
       radial-gradient(90% 80% at 5% -5%, #ded7f4 0%, transparent 62%), #f0ebf6;
     --dark-demo-wallpaper:
-      radial-gradient(110% 80% at 90% 105%, #533543 0%, transparent 60%),
+      radial-gradient(110% 80% at 90% 105%, #343f52 0%, transparent 60%),
       radial-gradient(90% 80% at 5% -5%, #403658 0%, transparent 62%), #1f1a1e;
     --light-demo-pill-shadow:
-      0 0 0 1px rgba(218, 88, 147, 0.16), 0 10px 26px -10px rgba(0, 0, 0, 0.35);
+      0 0 0 1px rgba(59, 130, 246, 0.16), 0 10px 26px -10px rgba(0, 0, 0, 0.35);
     --dark-demo-pill-shadow:
-      0 0 0 1px rgba(242, 140, 187, 0.2), 0 10px 26px -10px rgba(0, 0, 0, 0.6);
+      0 0 0 1px rgba(122, 176, 245, 0.2), 0 10px 26px -10px rgba(0, 0, 0, 0.6);
     --light-color-moss-wash: #e3ece8;
     --dark-color-moss-wash: #39413a;
     --light-color-warning-wash: #f7ebde;
