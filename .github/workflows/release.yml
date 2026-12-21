@@ -1,6 +1,15 @@
 name: "Release"
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+# Evita dois releases rodando ao mesmo tempo na mesma ref.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   create-release:
@@ -14,29 +23,64 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Get version from tauri.conf.json
+      - name: Get version
         id: get-version
         shell: bash
         run: |
-          VERSION=$(grep -o '"version": "[^"]*"' src-tauri/tauri.conf.json | cut -d'"' -f4)
-          echo "Application version from tauri.conf.json: $VERSION"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            # Disparado por tag (ex.: git push origin v0.1.0 via Deploy Key):
+            # a versao vem da tag, sem o "v".
+            VERSION="${GITHUB_REF_NAME#v}"
+            TAURI_VERSION="$(jq -r '.version' src-tauri/tauri.conf.json)"
+            if [ "$VERSION" != "$TAURI_VERSION" ]; then
+              echo "ERROR: tag v$VERSION nao bate com tauri.conf.json ($TAURI_VERSION)." >&2
+              echo "Atualize a versao no tauri.conf.json ou corrija a tag." >&2
+              exit 1
+            fi
+          else
+            VERSION="$(jq -r '.version' src-tauri/tauri.conf.json)"
+          fi
+          if [ -z "$VERSION" ] || [ "$VERSION" = "null" ]; then
+            echo "ERROR: version not found" >&2
+            exit 1
+          fi
+          echo "Release version: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Create Draft Release
+      - name: Create or reuse Draft Release
         id: create-release
         uses: actions/github-script@v9
+        env:
+          VERSION: ${{ steps.get-version.outputs.version }}
         with:
           script: |
+            const tag = `v${process.env.VERSION}`;
+            const { owner, repo } = context.repo;
+
+            // Idempotente: se ja existir release (draft ou publicado) com
+            // essa tag, reaproveita em vez de quebrar com 422 already_exists.
+            // getReleaseByTag nao enxerga draft, por isso lista e procura.
+            const releases = await github.paginate(
+              github.rest.repos.listReleases,
+              { owner, repo, per_page: 100 }
+            );
+            const existing = releases.find(r => r.tag_name === tag);
+            if (existing) {
+              core.info(`Reusing existing release ${tag} (id=${existing.id}, draft=${existing.draft})`);
+              return existing.id;
+            }
+
             const { data } = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: `v${{ steps.get-version.outputs.version }}`,
-              name: `v${{ steps.get-version.outputs.version }}`,
+              owner,
+              repo,
+              tag_name: tag,
+              name: tag,
               draft: true,
               prerelease: false,
               generate_release_notes: true
-            })
-            return data.id
+            });
+            core.info(`Created draft release ${tag} (id=${data.id})`);
+            return data.id;
 
   publish-tauri:
     permissions:
