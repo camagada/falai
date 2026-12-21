@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = resolve(import.meta.dir, "..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const tauriConfig = JSON.parse(
   readFileSync(resolve(repoRoot, "src-tauri/tauri.conf.json"), "utf8"),
