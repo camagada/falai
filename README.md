@@ -30,55 +30,9 @@ The process is entirely local:
 
 ## Quick Start
 
-### Installation
-
-1. Download the latest release from the [releases page](https://github.com/cjpais/Falai/releases).
-   - **macOS**: Also available via [Homebrew cask](https://formulae.brew.sh/cask/Falai): `brew install --cask Falai`
-   - **Windows**: Also available via [winget](https://github.com/microsoft/winget-pkgs): `winget install cjpais.Falai` \
-     **Note:** The Homebrew cask and winget package are not maintained by the Falai developers.
-   - **Debian/Ubuntu**: Install the downloaded `.deb` with APT so required dependencies are installed automatically:
-     ```bash
-     sudo apt install ./Falai_*.deb
-     ```
-     Do not use `dpkg -i` unless the dependencies are already installed. If you already used it, run `sudo apt --fix-broken install`.
-2. Install the application
-3. Launch Falai and grant necessary system permissions (microphone, accessibility)
-4. Configure your preferred keyboard shortcuts in Settings
-5. Start transcribing!
-
 ### Development Setup
 
 For detailed build instructions including platform-specific requirements, see [BUILD.md](BUILD.md).
-
-## Sponsors
-
-<div align="center">
-  We're grateful for the support of our sponsors who help make Falai possible:
-  <br><br>
-  <a href="https://wordcab.com">
-    <img src="sponsor-images/wordcab.png" alt="Wordcab" width="120" height="120">
-  </a>
-  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/epicenter-so/epicenter">
-    <img src="sponsor-images/epicenter.png" alt="Epicenter" width="120" height="120">
-  </a>
-  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://boltai.com?utm_source=Falai">
-    <img src="sponsor-images/boltai.jpg" alt="Bolt AI" width="120" height="120">
-  </a>
-  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://cantydigital.com.au/">
-    <img src="sponsor-images/cantydigital.png" alt="Canty Digital" width="120" height="120">
-  </a>
-</div>
-
-## Integrations
-
-<a href="https://www.raycast.com/mattiacolombomc/Falai" title="Install Falai Raycast Extension"><img src="https://www.raycast.com/mattiacolombomc/Falai/install_button@2x.png?v=1.1" height="64" style="height: 64px;" alt="Install Falai Raycast Extension" /></a>
-
-Control Falai from [Raycast](https://www.raycast.com) — start/stop recording, browse transcript history, manage dictionary, switch models and languages.
-
-[Source](https://github.com/mattiacolombomc/raycast-Falai) · by [@mattiacolombomc](https://github.com/mattiacolombomc)
 
 ### Debug Mode
 
@@ -187,7 +141,6 @@ Falai needs a tool to send the paste key (or to type, with Direct). Install the 
 | Both           | `dotool`         | `sudo apt install dotool` (requires `input` group) |
 
 - **X11**: Install `xdotool` for both direct typing and clipboard paste shortcuts
-- **Ubuntu 26.04**: Has Wayland display server by default. `wtype` does not work, you need to install `ydotool` and configure systemd as described [here](https://github.com/cjpais/Falai/pull/557#issuecomment-3781249267).
 - **Wayland**: Install `wtype` (preferred) or `dotool` for text input to work correctly
 - **dotool setup**: Requires adding your user to the `input` group: `sudo usermod -aG input $USER` (then log out and back in)
 
@@ -262,7 +215,6 @@ Without these tools, Falai falls back to enigo which may have limited compatibil
 
   `pkill` here simply delivers the signal—it does not terminate the process.
 
-  > **Behavior change:** older releases also accepted `SIGUSR1` for toggling transcription with post-processing. WebKitGTK — the webview engine embedded in Falai on Linux — uses SIGUSR1 internally to coordinate JavaScript garbage collection, so listening for it caused phantom recordings and interrupted dictations every few minutes ([#1660](https://github.com/cjpais/Falai/issues/1660)). Falai no longer listens for SIGUSR1 on Linux; the post-processing toggle is still available via `Falai --toggle-post-process`. **Remove any `pkill -USR1` bindings**: the signal is now delivered straight to WebKit's internal handler and can crash the app.
 
 **Overlay & Pasting Issues (Linux):**
 
@@ -352,17 +304,6 @@ New-Item -ItemType Directory -Force -Path "$env:APPDATA\com.pais.Falai\models"
 
 Download the models you want from below
 
-**Whisper Models (single .bin files):**
-
-- Small (487 MB): `https://blob.Falai.computer/ggml-small.bin`
-- Medium (492 MB): `https://blob.Falai.computer/whisper-medium-q4_1.bin`
-- Turbo (1600 MB): `https://blob.Falai.computer/ggml-large-v3-turbo.bin`
-- Large (1100 MB): `https://blob.Falai.computer/ggml-large-v3-q5_0.bin`
-
-**Parakeet Unified EN 0.6B (single `.gguf` file, recommended):**
-
-- Q8_0 (731 MB): `https://huggingface.co/Falai-computer/parakeet-unified-en-0.6b-gguf/resolve/main/parakeet-unified-en-0.6b-Q8_0.gguf`
-
 #### Step 4: Install Models
 
 **For Whisper Models (.bin files):**
@@ -438,9 +379,6 @@ Falai_NO_GTK_LAYER_SHELL=1 Falai
 
 Falai picks the renderer at startup from the WebKitGTK build it links, because the DMA-BUF renderer crashes on some GPU/driver combinations but the non-composited fallback loses pixels on the 2.54 series:
 
-- **WebKitGTK 2.54 and newer:** the compositor stays enabled and is forced onto shared memory with `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`. 2.54 composites only the damaged region of every frame, so the previous workaround (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) left transparent windows — such as the recording overlay — showing only their animated parts ([#2166](https://github.com/cjpais/Falai/issues/2166)).
-- **Older releases:** DMA-BUF rendering is disabled with `WEBKIT_DISABLE_DMABUF_RENDERER=1`, which can cause blank windows but matches the previous behavior.
-
 Explicit environment-variable values are preserved, including in the Nix package:
 
 ```bash
@@ -509,20 +447,6 @@ $env:Falai_KEEP_VULKAN_IMPLICIT_LAYERS = "1"
 
 Adjust the executable path if needed. This override only applies to apps launched from that PowerShell session, not the Start menu. Falai also preserves any existing `VK_LOADER_LAYERS_DISABLE` value.
 
-### How to Contribute
-
-1. **Check existing issues** at [github.com/cjpais/Falai/issues](https://github.com/cjpais/Falai/issues)
-2. **Fork the repository** and create a feature branch
-3. **Test thoroughly** on your target platform
-4. **Submit a pull request** with clear description of changes
-5. **Join the discussion** - reach out at [contact@Falai.computer](mailto:contact@Falai.computer)
-
-The goal is to create both a useful tool and a foundation for others to build upon—a well-patterned, simple codebase that serves the community.
-
-## Related Projects
-
-- **[Falai CLI](https://github.com/cjpais/Falai-cli)** - The original Python command-line version
-- **[Falai.computer](https://Falai.computer)** - Project website with demos and documentation
 
 ## License
 
