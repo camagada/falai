@@ -106,11 +106,11 @@ No Linux, o padrão é colar com **Shift+Insert** (**Área de Transferência (Sh
 
 Para que a colagem/digitação funcione corretamente, instale a ferramenta recomendada para o seu servidor gráfico:
 
-| Servidor gráfico | Ferramenta | Comando de instalação |
-| --- | --- | --- |
-| X11 | `xdotool` | `sudo apt install xdotool` |
-| Wayland | `wtype` | `sudo apt install wtype` |
-| Ambos | `dotool` | `sudo apt install dotool` (requer grupo `input`) |
+| Servidor gráfico | Ferramenta | Comando de instalação                            |
+| ---------------- | ---------- | ------------------------------------------------ |
+| X11              | `xdotool`  | `sudo apt install xdotool`                       |
+| Wayland          | `wtype`    | `sudo apt install wtype`                         |
+| Ambos            | `dotool`   | `sudo apt install dotool` (requer grupo `input`) |
 
 Para usar `dotool`, adicione seu usuário ao grupo `input` e refaça o login:
 
@@ -122,8 +122,8 @@ sudo usermod -aG input $USER
 
 No Wayland, atalhos globais devem ser configurados no próprio ambiente gráfico apontando para as flags de CLI:
 
-- **GNOME:** *Configurações → Teclado → Atalhos de teclado → Atalhos personalizados* → Comando: `falai --toggle-transcription`
-- **KDE Plasma:** *Configurações do Sistema → Atalhos → Atalhos personalizados* → Comando: `falai --toggle-transcription`
+- **GNOME:** _Configurações → Teclado → Atalhos de teclado → Atalhos personalizados_ → Comando: `falai --toggle-transcription`
+- **KDE Plasma:** _Configurações do Sistema → Atalhos → Atalhos personalizados_ → Comando: `falai --toggle-transcription`
 - **Sway / i3:**
   ```ini
   bindsym $mod+o exec falai --toggle-transcription
@@ -139,11 +139,11 @@ Também é possível acionar via sinal Unix: `pkill -USR2 -n falai` (alterna tra
 
 Se a inicialização falhar por falta de `libgtk-layer-shell.so.0`, instale o pacote correspondente à sua distribuição:
 
-| Distro | Pacote | Comando |
-| --- | --- | --- |
+| Distro          | Pacote                | Comando                                |
+| --------------- | --------------------- | -------------------------------------- |
 | Ubuntu / Debian | `libgtk-layer-shell0` | `sudo apt install libgtk-layer-shell0` |
-| Fedora / RHEL | `gtk-layer-shell` | `sudo dnf install gtk-layer-shell` |
-| Arch Linux | `gtk-layer-shell` | `sudo pacman -S gtk-layer-shell` |
+| Fedora / RHEL   | `gtk-layer-shell`     | `sudo dnf install gtk-layer-shell`     |
+| Arch Linux      | `gtk-layer-shell`     | `sudo pacman -S gtk-layer-shell`       |
 
 ## Notas para macOS e Windows
 
