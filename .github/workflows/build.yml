@@ -441,11 +441,23 @@ jobs:
           chmod +x "$tools_dir/linuxdeploy-${arch}.AppImage"
           "$tools_dir/linuxdeploy-${arch}.AppImage" --appimage-extract-and-run --version
 
+      - name: Prepare Tauri build args
+        id: build-args
+        shell: bash
+        run: |
+          ARGS="${{ inputs.build-args }}"
+          if [[ "${{ inputs.sign-binaries }}" != "true" ]]; then
+            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > .tauri-no-updater.json
+            ARGS="${ARGS:+$ARGS }--config .tauri-no-updater.json"
+          fi
+          echo "args=$ARGS" >> "$GITHUB_OUTPUT"
+
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPIMAGE_EXTRACT_AND_RUN: "1"
+          NO_STRIP: ${{ contains(inputs.platform, 'ubuntu') && 'true' || '' }}
           APPLE_ID: ${{ inputs.sign-binaries && secrets.APPLE_ID || '' }}
           APPLE_ID_PASSWORD: ${{ inputs.sign-binaries && secrets.APPLE_ID_PASSWORD || '' }}
           APPLE_PASSWORD: ${{ inputs.sign-binaries && secrets.APPLE_PASSWORD || '' }}
@@ -477,7 +489,12 @@ jobs:
           releaseName: ${{ inputs.release-id && format('v{0}', steps.get-version.outputs.version) || '' }}
           releaseId: ${{ inputs.release-id }}
           assetNamePattern: ${{ steps.patch-release-name.outputs.platform }}
-          args: ${{ inputs.build-args }}
+          args: ${{ steps.build-args.outputs.args }}
+
+      - name: Clean up temporary Tauri config
+        if: always() && !inputs.sign-binaries
+        shell: bash
+        run: rm -f .tauri-no-updater.json
 
       # tauri-action uploads release assets before returning. All AppImage
       # filtering therefore happens inside linuxdeploy above; this verifies the
