@@ -2,11 +2,15 @@ name: "Release"
 
 on:
   workflow_dispatch:
+  # Tag push lets a Deploy Key trigger a release (git push origin vX.Y.Z)
+  # without needing a token with Actions permission, which a Deploy Key
+  # cannot use anyway since it has no GitHub API access.
   push:
     tags:
       - "v*"
 
-# Evita dois releases rodando ao mesmo tempo na mesma ref.
+# Never run two releases for the same ref at once: they would race on
+# creating/reusing the same draft release and uploading assets to it.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -28,13 +32,14 @@ jobs:
         shell: bash
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            # Disparado por tag (ex.: git push origin v0.1.0 via Deploy Key):
-            # a versao vem da tag, sem o "v".
+            # Triggered by a tag: the version comes from the tag, minus "v".
+            # It must match tauri.conf.json, otherwise the shipped binary
+            # would report a different version than the release tag.
             VERSION="${GITHUB_REF_NAME#v}"
             TAURI_VERSION="$(jq -r '.version' src-tauri/tauri.conf.json)"
             if [ "$VERSION" != "$TAURI_VERSION" ]; then
-              echo "ERROR: tag v$VERSION nao bate com tauri.conf.json ($TAURI_VERSION)." >&2
-              echo "Atualize a versao no tauri.conf.json ou corrija a tag." >&2
+              echo "ERROR: tag v$VERSION does not match tauri.conf.json ($TAURI_VERSION)." >&2
+              echo "Bump the version in tauri.conf.json or fix the tag." >&2
               exit 1
             fi
           else
@@ -57,9 +62,10 @@ jobs:
             const tag = `v${process.env.VERSION}`;
             const { owner, repo } = context.repo;
 
-            // Idempotente: se ja existir release (draft ou publicado) com
-            // essa tag, reaproveita em vez de quebrar com 422 already_exists.
-            // getReleaseByTag nao enxerga draft, por isso lista e procura.
+            // Idempotent: re-running with the same version reuses the
+            // existing release instead of failing with 422 already_exists
+            // before any build starts. getReleaseByTag cannot see drafts,
+            // so list releases and search by tag_name instead.
             const releases = await github.paginate(
               github.rest.repos.listReleases,
               { owner, repo, per_page: 100 }
