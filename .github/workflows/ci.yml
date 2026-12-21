@@ -1,0 +1,45 @@
+name: "CI"
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Typecheck & Build
+        run: bun run build
+
+      - name: Unit tests
+        run: bun test src/
+
+      - name: Check translations
+        run: bun run check:translations
+
+      - name: Check color fallbacks
+        run: bun run check:color-fallbacks
+
+      - name: Check model languages
+        run: bun run check:model-languages
+
+      - name: Check catalog sync
+        run: bun run check:catalog
