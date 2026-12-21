@@ -39,29 +39,29 @@ O Falai possui um modo de depuração acessível pelo atalho:
 
 ### Parâmetros de linha de comando (CLI)
 
-O Falai aceita flags de linha de comando para controlar uma instância em execução ou personalizar a inicialização (o binário instalado se chama `handy`):
+O Falai aceita flags de linha de comando para controlar uma instância em execução ou personalizar a inicialização :
 
 **Controle remoto** (envia o comando para a instância já aberta; se o Falai não estiver rodando, as flags de alternância iniciam o app e começam a gravar):
 
 ```bash
-handy --toggle-transcription    # Liga/desliga a gravação
-handy --toggle-post-process     # Liga/desliga a gravação com pós-processamento
-handy --cancel                  # Cancela a operação atual
+falai --toggle-transcription    # Liga/desliga a gravação
+falai --toggle-post-process     # Liga/desliga a gravação com pós-processamento
+falai --cancel                  # Cancela a operação atual
 ```
 
 **Opções de inicialização:**
 
 ```bash
-handy --start-hidden            # Inicia oculto na bandeja (sem abrir a janela)
-handy --no-tray                 # Inicia sem ícone na bandeja do sistema
-handy --debug                   # Ativa logs detalhados de depuração
-handy --help                    # Mostra todas as flags disponíveis
+falai --start-hidden            # Inicia oculto na bandeja (sem abrir a janela)
+falai --no-tray                 # Inicia sem ícone na bandeja do sistema
+falai --debug                   # Ativa logs detalhados de depuração
+falai --help                    # Mostra todas as flags disponíveis
 ```
 
 As flags podem ser combinadas para cenários de inicialização automática:
 
 ```bash
-handy --start-hidden --no-tray
+falai --start-hidden --no-tray
 ```
 
 Sem ícone na bandeja, fechar a janela encerra o Falai no Windows e no Linux (no macOS ele permanece no Dock).
@@ -69,7 +69,7 @@ Sem ícone na bandeja, fechar a janela encerra o Falai no Windows e no Linux (no
 > **Dica no macOS:** quando instalado como app bundle, execute o binário diretamente:
 >
 > ```bash
-> /Applications/Falai.app/Contents/MacOS/handy --toggle-transcription
+> /Applications/Falai.app/Contents/MacOS/falai --toggle-transcription
 > ```
 
 ### Hook de transcrição
@@ -122,18 +122,18 @@ sudo usermod -aG input $USER
 
 No Wayland, atalhos globais devem ser configurados no próprio ambiente gráfico apontando para as flags de CLI:
 
-- **GNOME:** *Configurações → Teclado → Atalhos de teclado → Atalhos personalizados* → Comando: `handy --toggle-transcription`
-- **KDE Plasma:** *Configurações do Sistema → Atalhos → Atalhos personalizados* → Comando: `handy --toggle-transcription`
+- **GNOME:** *Configurações → Teclado → Atalhos de teclado → Atalhos personalizados* → Comando: `falai --toggle-transcription`
+- **KDE Plasma:** *Configurações do Sistema → Atalhos → Atalhos personalizados* → Comando: `falai --toggle-transcription`
 - **Sway / i3:**
   ```ini
-  bindsym $mod+o exec handy --toggle-transcription
+  bindsym $mod+o exec falai --toggle-transcription
   ```
 - **Hyprland:**
   ```ini
-  bind = $mainMod, O, exec, handy --toggle-transcription
+  bind = $mainMod, O, exec, falai --toggle-transcription
   ```
 
-Também é possível acionar via sinal Unix: `pkill -USR2 -n handy` (alterna transcrição sem encerrar o processo).
+Também é possível acionar via sinal Unix: `pkill -USR2 -n falai` (alterna transcrição sem encerrar o processo).
 
 ### Dependência `libgtk-layer-shell`
 
@@ -191,13 +191,13 @@ Se o download automático de modelos estiver bloqueado:
 
 - **Desabilitar GTK layer shell:**
   ```bash
-  HANDY_NO_GTK_LAYER_SHELL=1 handy
+  HANDY_NO_GTK_LAYER_SHELL=1 falai
   ```
 - **Renderizador WebKitGTK:** caso enfrente tela preta ou travamento gráfico, ajuste o renderizador via variável de ambiente:
   ```bash
-  WEBKIT_DISABLE_DMABUF_RENDERER=1 handy
+  WEBKIT_DISABLE_DMABUF_RENDERER=1 falai
   # ou
-  WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 handy
+  WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 falai
   ```
 - **Wayland nativo no AppImage:** o AppImage usa X11 por padrão. Para forçar Wayland nativo:
   ```bash

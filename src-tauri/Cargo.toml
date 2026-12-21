@@ -1,11 +1,15 @@
 [package]
 name = "handy"
 version = "0.10.3"
-description = "Handy"
-authors = ["cjpais"]
+description = "Falai"
+authors = ["camagada"]
 edition = "2021"
 license = "MIT"
-default-run = "handy"
+default-run = "falai"
+
+[[bin]]
+name = "falai"
+path = "src/main.rs"
 
 [profile.dev]
 incremental = true # Compile your binary in smaller steps.
