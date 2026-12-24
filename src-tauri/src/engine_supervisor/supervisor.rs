@@ -232,6 +232,12 @@ struct Shared {
     /// The call the owner is waiting on, if any. A cancel takes it and kills
     /// its worker.
     in_flight: Mutex<Option<InFlight>>,
+    /// Bumped by every [`EngineSupervisor::force_restart`]. Model loads
+    /// started before the bump are aborted and their worker killed.
+    restart_epoch: AtomicU64,
+    /// The worker currently executing `hello` or `load`, if any. A
+    /// [`EngineSupervisor::force_restart`] takes it and kills its worker.
+    active_load: Mutex<Option<InFlight>>,
     /// Bumped by every [`EngineSupervisor::unload`] as it is called, so the
     /// model reads as unloaded at once, even while the unload waits its turn.
     unloads_requested: AtomicU64,
@@ -262,8 +268,13 @@ impl Shared {
     /// Start a worker and say hello, publishing its device list if it lists
     /// one.
     fn hello(&self, cpu_only: bool, list_devices: bool) -> Result<Worker, Failure> {
+        let epoch = self.restart_epoch();
         let mut worker = Worker::spawn(cpu_only).map_err(Failure::Spawn)?;
-        match worker.call(&Request::Hello { list_devices }, None, HELLO_TIMEOUT)? {
+        let control = Arc::clone(&worker.control);
+        let response = self.track_load_call("hello", &control, epoch, || {
+            worker.call(&Request::Hello { list_devices }, None, HELLO_TIMEOUT)
+        })?;
+        match response {
             Response::Hello { devices } => {
                 if let Some(devices) = devices {
                     self.set_devices(devices);
@@ -308,6 +319,42 @@ impl Shared {
 
     fn cancelled_since(&self, epoch: u64) -> bool {
         self.epoch() != epoch
+    }
+
+    fn restart_epoch(&self) -> u64 {
+        self.restart_epoch.load(Ordering::SeqCst)
+    }
+
+    fn restarted_since(&self, epoch: u64) -> bool {
+        self.restart_epoch() != epoch
+    }
+
+    fn track_load_call<F, T>(
+        &self,
+        what: &'static str,
+        control: &Arc<Control>,
+        epoch: u64,
+        f: F,
+    ) -> Result<T, Failure>
+    where
+        F: FnOnce() -> Result<T, Failure>,
+    {
+        {
+            let mut active = lock(&self.active_load);
+            if self.restarted_since(epoch) {
+                return Err(Failure::Cancelled);
+            }
+            *active = Some(InFlight {
+                what,
+                control: Arc::clone(control),
+            });
+        }
+        let result = f();
+        let killed = lock(&self.active_load).take().is_none();
+        if killed || self.restarted_since(epoch) {
+            return Err(Failure::Cancelled);
+        }
+        result
     }
 
     fn next_id(&self) -> u64 {
@@ -479,6 +526,21 @@ impl EngineSupervisor {
         if let Some(call) = lock(&self.shared.in_flight).take() {
             info!(
                 "Cancelling the {} by stopping its worker (pid {})",
+                call.what, call.control.pid
+            );
+            call.control.kill();
+        }
+    }
+
+    /// Force-stop any active transcription, stream, or in-progress worker
+    /// `hello`/`load`, killing the worker process immediately so a subsequent
+    /// unload does not wait behind a hung load.
+    pub fn force_restart(&self) {
+        self.shared.restart_epoch.fetch_add(1, Ordering::SeqCst);
+        self.cancel();
+        if let Some(call) = lock(&self.shared.active_load).take() {
+            info!(
+                "Force-restarting during {} by stopping its worker (pid {})",
                 call.what, call.control.pid
             );
             call.control.kill();
@@ -747,9 +809,13 @@ impl Owner {
     /// GPU that comes back is just noticed). A CPU-only worker would only
     /// see the CPU, so it doesn't list.
     fn start_worker(&self, spec: &LoadSpec) -> Result<(Worker, LoadedInfo), Failure> {
+        let epoch = self.shared.restart_epoch();
         let cpu_only = self.cpu_only_worker(spec);
         let mut worker = self.shared.hello(cpu_only, !cpu_only)?;
-        let info = worker.load(spec)?;
+        let control = Arc::clone(&worker.control);
+        let info = self
+            .shared
+            .track_load_call("load", &control, epoch, || worker.load(spec))?;
         Ok((worker, info))
     }
 
@@ -2095,6 +2161,67 @@ mod tests {
             t.elapsed()
         );
         assert!(status.success());
+        set_fault(None, false);
+    }
+
+    #[test]
+    fn force_restart_kills_active_load_worker() {
+        let engine = EngineSupervisor::new(false);
+        let child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("spawn sleep");
+        let pid = child.id();
+        let control = Arc::new(Control {
+            pid,
+            child: Mutex::new(child),
+            stdin: Mutex::new(None),
+        });
+        *lock(&engine.shared.active_load) = Some(InFlight {
+            what: "load",
+            control: Arc::clone(&control),
+        });
+
+        let before_restart = engine.shared.restart_epoch();
+        let before_cancel = engine.shared.epoch();
+        engine.force_restart();
+
+        assert!(lock(&engine.shared.active_load).is_none());
+        assert_eq!(engine.shared.restart_epoch(), before_restart + 1);
+        assert_eq!(engine.shared.epoch(), before_cancel + 1);
+        let status = lock(&control.child).wait().expect("wait killed child");
+        assert!(!status.success());
+    }
+
+    #[test]
+    #[ignore]
+    fn force_restart_kills_a_hung_load() {
+        set_fault(Some("hang@load"), false);
+        let engine = EngineSupervisor::new(true);
+        let load = {
+            let engine = engine.clone();
+            thread::spawn(move || engine.load(spec()))
+        };
+        let started = Instant::now();
+        while !lock(&engine.shared.active_load)
+            .as_ref()
+            .is_some_and(|call| call.what == "load")
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "load never started"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        let marker = std::env::temp_dir().join("handy-worker-fault-once");
+        while !marker.exists() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        let t = Instant::now();
+        engine.force_restart();
+        let result = load.join().unwrap();
+        assert!(matches!(result, Err(EngineError::Cancelled)));
+        assert!(t.elapsed() < Duration::from_secs(2));
         set_fault(None, false);
     }
 }

@@ -454,6 +454,26 @@ impl TranscriptionManager {
         Ok(())
     }
 
+    /// Wait until any background `initiate_model_load` / `LoadingGuard`
+    /// finishes updating `current_model_id`, capabilities, and events.
+    pub fn wait_until_not_loading(&self) {
+        let mut is_loading = self.is_loading.lock().unwrap();
+        while *is_loading {
+            is_loading = self.loading_condvar.wait(is_loading).unwrap();
+        }
+    }
+
+    /// Force-restart the background transcription service: kill any active
+    /// worker (including one hung in `hello`/`load`), wait for any in-flight
+    /// `initiate_model_load` to finish updating state, reset GPU fallback
+    /// state, and cleanly unload the model/worker.
+    pub fn restart_service(&self) -> Result<()> {
+        self.engine.force_restart();
+        self.wait_until_not_loading();
+        self.retry_transcribe_gpu("manual service restart");
+        self.unload_model()
+    }
+
     /// Unload the model without waiting for the transcribe-cpp worker to
     /// exit, so it never blocks the caller (e.g. the event loop) behind a
     /// transcription in progress. The model reads as unloaded at once.

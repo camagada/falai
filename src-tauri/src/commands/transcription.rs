@@ -70,8 +70,7 @@ pub async fn restart_transcription_service(
     let tm = transcription_manager.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         crate::utils::cancel_current_operation(&app);
-        tm.retry_transcribe_gpu("manual service restart");
-        tm.unload_model().map_err(|e| e.to_string())?;
+        tm.restart_service().map_err(|e| e.to_string())?;
 
         let settings = get_settings(&app);
         if !settings.selected_model.is_empty()
