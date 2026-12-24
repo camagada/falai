@@ -915,7 +915,10 @@
     "portableUpdateMessage": "A hordozható telepítések nem frissíthetők automatikusan. Töltsd le lent a rendszeredhez való telepítőt, futtasd, és telepítsd ugyanabba a mappába: a Data/ mappa (beállítások, modellek, felvételek) a helyén marad.",
     "portableUpdateButton": "Telepítő letöltése",
     "portableUpdateBrowseMessage": "A hordozható telepítések nem frissíthetők automatikusan. Töltsd le a rendszeredhez való legújabb verziót a GitHub Releases oldalról, és telepítsd ugyanabba a mappába: a Data/ mappa (beállítások, modellek, felvételek) a helyén marad.",
-    "portableUpdateBrowseButton": "GitHub Releases megnyitása"
+    "portableUpdateBrowseButton": "GitHub Releases megnyitása",
+    "restartService": "Restart service",
+    "restartingService": "Restarting...",
+    "serviceRestarted": "Service restarted"
   },
   "whatsNew": {
     "title": "A Falai v{{version}} újdonságai"
