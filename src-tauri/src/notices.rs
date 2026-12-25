@@ -173,9 +173,15 @@ pub fn raise(app: &AppHandle, notice: Notice) {
     raise_without_overlay(app, notice);
 }
 
+/// Play the error feedback sound for dictation-blocking errors.
+pub(crate) fn should_play_error_sound(notice: &Notice) -> bool {
+    notice.source == NoticeSource::Dictation && notice.level == NoticeLevel::Error
+}
+
 /// [`raise`] for a failure that isn't the session on the overlay, such as a
 /// late paste from an earlier one.
 pub fn raise_without_overlay(app: &AppHandle, notice: Notice) {
+    let play_error = should_play_error_sound(&notice);
     {
         let store = app.state::<NoticeStore>();
         let mut active = store.lock();
@@ -183,6 +189,9 @@ pub fn raise_without_overlay(app: &AppHandle, notice: Notice) {
         publish(app, &active, Some(notice));
     }
     tray::refresh_tray_icon(app);
+    if play_error {
+        crate::audio_feedback::play_feedback_sound(app, crate::audio_feedback::SoundType::Error);
+    }
 }
 
 /// Call when `source` next succeeds, before raising anything about that run.
@@ -299,5 +308,35 @@ mod tests {
             headline(&active),
             Some(&file(NoticeCode::FileTranscriptionFailed))
         );
+    }
+
+    #[test]
+    fn error_sound_plays_only_for_dictation_errors() {
+        for code in [
+            NoticeCode::NoMicrophone,
+            NoticeCode::MicrophoneSilent,
+            NoticeCode::MicPermissionDenied,
+            NoticeCode::RecordingFailed,
+            NoticeCode::NoModelSelected,
+            NoticeCode::ModelLoadFailed,
+            NoticeCode::TranscriptionFailed,
+            NoticeCode::PasteFailed,
+        ] {
+            assert!(
+                should_play_error_sound(&dictation(code)),
+                "{code:?} should trigger error sound"
+            );
+        }
+
+        assert!(!should_play_error_sound(&dictation(
+            NoticeCode::PostProcessFailed
+        )));
+        assert!(!should_play_error_sound(&file(
+            NoticeCode::FileTranscriptionFailed
+        )));
+        assert!(!should_play_error_sound(&Notice::new(
+            NoticeCode::ModelLoadFailed,
+            NoticeSource::Model
+        )));
     }
 }
