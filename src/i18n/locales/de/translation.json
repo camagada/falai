@@ -962,7 +962,9 @@
     "filePostProcessFailedTitle": "Ohne Nachbearbeitung transkribiert",
     "filePostProcessFailed": "Die Nachbearbeitung wurde nicht abgeschlossen, daher wurde das Transkript unverändert gespeichert.",
     "fileTranscriptionFailedTitle": "Dateitranskription fehlgeschlagen",
-    "transcriptionFailedTitle": "Transkription fehlgeschlagen"
+    "transcriptionFailedTitle": "Transkription fehlgeschlagen",
+    "shortcutRegistrationFailedTitle": "Shortcut Registration Failed",
+    "shortcutRegistrationFailed": "Could not register the shortcut. Another app may be using it, or try another key combination in Settings."
   },
   "notices": {
     "errorOne": "{{n}} Fehler",

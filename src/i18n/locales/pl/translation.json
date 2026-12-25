@@ -962,7 +962,9 @@
     "filePostProcessFailedTitle": "Przetranskrybowano bez postprocesu",
     "filePostProcessFailed": "Postproces nie został ukończony, więc transkrypcja została zapisana bez zmian.",
     "fileTranscriptionFailedTitle": "Transkrypcja pliku nie powiodła się",
-    "transcriptionFailedTitle": "Transkrypcja nie powiodła się"
+    "transcriptionFailedTitle": "Transkrypcja nie powiodła się",
+    "shortcutRegistrationFailedTitle": "Shortcut Registration Failed",
+    "shortcutRegistrationFailed": "Could not register the shortcut. Another app may be using it, or try another key combination in Settings."
   },
   "notices": {
     "errorOne": "{{n}} błąd",

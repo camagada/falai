@@ -15,6 +15,7 @@ use super::handler::handle_shortcut_event;
 pub fn init_shortcuts(app: &AppHandle) {
     let default_bindings = settings::get_default_settings().bindings;
     let user_settings = settings::load_or_create_app_settings(app);
+    let mut had_error = false;
 
     // Register all default shortcuts, applying user customizations
     for (id, default_binding) in default_bindings {
@@ -31,10 +32,24 @@ pub fn init_shortcuts(app: &AppHandle) {
             .cloned()
             .unwrap_or(default_binding);
 
-        if let Err(e) = register_shortcut(app, binding) {
+        if let Err(e) = register_shortcut(app, binding.clone()) {
             error!("Failed to register shortcut {} during init: {}", id, e);
+            super::raise_shortcut_registration_failed(app, &binding, &e);
+            had_error = true;
         }
     }
+
+    if !had_error {
+        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+    }
+}
+
+/// Returns whether `raw` is already registered by this app with Tauri's
+/// global-shortcut plugin.
+pub(crate) fn is_shortcut_registered(app: &AppHandle, raw: &str) -> bool {
+    raw.parse::<Shortcut>()
+        .map(|shortcut| app.global_shortcut().is_registered(shortcut))
+        .unwrap_or(false)
 }
 
 /// Validate a shortcut string for the Tauri global-shortcut implementation.

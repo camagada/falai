@@ -962,7 +962,9 @@
     "filePostProcessFailedTitle": "Transcrito sem pós-processamento",
     "filePostProcessFailed": "O pós-processamento não terminou, então a transcrição foi salva como está.",
     "fileTranscriptionFailedTitle": "Falha na transcrição do arquivo",
-    "transcriptionFailedTitle": "Falha na transcrição"
+    "transcriptionFailedTitle": "Falha na transcrição",
+    "shortcutRegistrationFailedTitle": "Falha ao registrar atalho",
+    "shortcutRegistrationFailed": "Não foi possível registrar o atalho. Outro aplicativo pode estar usando essa tecla, ou tente outra combinação nas Configurações."
   },
   "notices": {
     "errorOne": "{{n}} erro",

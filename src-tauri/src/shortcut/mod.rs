@@ -243,6 +243,7 @@ pub fn change_binding(
     if let Err(e) = register_shortcut(&app, updated_binding.clone()) {
         let error_msg = format!("Failed to register shortcut: {}", e);
         error!("change_binding error: {}", error_msg);
+        raise_shortcut_registration_failed(&app, &updated_binding, &e);
         restore_registration(&app, &binding_to_modify);
         return Ok(BindingResponse {
             success: false,
@@ -257,6 +258,7 @@ pub fn change_binding(
     // Save the settings and synchronize any active Secure Input shadows.
     settings::write_settings(&app, settings);
     crate::secure_input::reconcile_fallback(&app);
+    crate::notices::clear(&app, crate::notices::NoticeSource::Shortcut);
 
     // Return the updated binding
     Ok(BindingResponse {
@@ -302,11 +304,31 @@ pub fn suspend_all_shortcuts(app: &AppHandle) {
     }
 }
 
+/// Raise a user-visible notice when a global shortcut fails to register.
+pub(crate) fn raise_shortcut_registration_failed(
+    app: &AppHandle,
+    binding: &ShortcutBinding,
+    error: &str,
+) {
+    crate::notices::raise(
+        app,
+        crate::notices::Notice::new(
+            crate::notices::NoticeCode::ShortcutRegistrationFailed,
+            crate::notices::NoticeSource::Shortcut,
+        )
+        .with_detail(format!(
+            "{} ({}): {}",
+            binding.name, binding.current_binding, error
+        )),
+    );
+}
+
 /// Re-register every binding from settings after shortcut recording ends.
-/// Registering an already-registered shortcut fails cleanly in both
-/// implementations, so this is idempotent and safe on every exit path.
+/// Already-registered Tauri shortcuts are skipped cleanly so idempotent calls
+/// don't raise false errors; genuine registration failures raise a notice.
 pub fn resume_all_shortcuts(app: &AppHandle) {
     let settings = get_settings(app);
+    let mut had_error = false;
     for (id, binding) in &settings.bindings {
         if id == "cancel" {
             continue;
@@ -314,9 +336,19 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         if id == "transcribe_with_post_process" && !settings.post_process_enabled {
             continue;
         }
-        if let Err(e) = register_shortcut(app, binding.clone()) {
-            debug!("resume_all_shortcuts: could not register '{}': {}", id, e);
+        if settings.keyboard_implementation == KeyboardImplementation::Tauri
+            && tauri_impl::is_shortcut_registered(app, &binding.current_binding)
+        {
+            continue;
         }
+        if let Err(e) = register_shortcut(app, binding.clone()) {
+            warn!("resume_all_shortcuts: could not register '{}': {}", id, e);
+            raise_shortcut_registration_failed(app, binding, &e);
+            had_error = true;
+        }
+    }
+    if !had_error {
+        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
     }
 }
 
@@ -536,8 +568,10 @@ fn register_all_shortcuts_for_implementation(
 
         // Register with the appropriate implementation
         let result = match implementation {
-            KeyboardImplementation::Tauri => tauri_impl::register_shortcut(app, binding),
-            KeyboardImplementation::HandyKeys => handy_keys::register_shortcut(app, binding),
+            KeyboardImplementation::Tauri => tauri_impl::register_shortcut(app, binding.clone()),
+            KeyboardImplementation::HandyKeys => {
+                handy_keys::register_shortcut(app, binding.clone())
+            }
             KeyboardImplementation::None => Ok(()),
         };
 
@@ -546,6 +580,7 @@ fn register_all_shortcuts_for_implementation(
                 "Failed to register shortcut '{}' for {:?}: {}",
                 id, implementation, e
             );
+            raise_shortcut_registration_failed(app, &binding, &e);
         }
     }
 

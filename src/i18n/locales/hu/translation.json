@@ -962,7 +962,9 @@
     "filePostProcessFailedTitle": "Átírva utófeldolgozás nélkül",
     "filePostProcessFailed": "Az utófeldolgozás nem fejeződött be, ezért az eredeti átirat lett mentve.",
     "fileTranscriptionFailedTitle": "A fájl átírása sikertelen",
-    "transcriptionFailedTitle": "Az átírás sikertelen"
+    "transcriptionFailedTitle": "Az átírás sikertelen",
+    "shortcutRegistrationFailedTitle": "Shortcut Registration Failed",
+    "shortcutRegistrationFailed": "Could not register the shortcut. Another app may be using it, or try another key combination in Settings."
   },
   "notices": {
     "errorOne": "{{n}} hiba",

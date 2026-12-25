@@ -962,7 +962,9 @@
     "filePostProcessFailedTitle": "ถอดเสียงโดยไม่มีการปรับแต่งข้อความ",
     "filePostProcessFailed": "การปรับแต่งข้อความไม่เสร็จสมบูรณ์ จึงบันทึกข้อความที่ถอดได้ตามเดิม",
     "fileTranscriptionFailedTitle": "ถอดเสียงไฟล์ไม่สำเร็จ",
-    "transcriptionFailedTitle": "ถอดเสียงไม่สำเร็จ"
+    "transcriptionFailedTitle": "ถอดเสียงไม่สำเร็จ",
+    "shortcutRegistrationFailedTitle": "Shortcut Registration Failed",
+    "shortcutRegistrationFailed": "Could not register the shortcut. Another app may be using it, or try another key combination in Settings."
   },
   "notices": {
     "errorOne": "ข้อผิดพลาด {{n}} รายการ",

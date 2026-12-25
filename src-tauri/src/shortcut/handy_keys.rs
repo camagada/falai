@@ -424,6 +424,7 @@ pub fn init_shortcuts(app: &AppHandle) -> Result<(), String> {
     let default_bindings = settings::get_default_settings().bindings;
     let user_settings = settings::load_or_create_app_settings(app);
 
+    let mut had_error = false;
     // Register all bindings except cancel (which is dynamic)
     for (id, default_binding) in default_bindings {
         if id == "cancel" {
@@ -445,10 +446,15 @@ pub fn init_shortcuts(app: &AppHandle) -> Result<(), String> {
                 "Failed to register handy-keys shortcut {} during init: {}",
                 id, e
             );
+            super::raise_shortcut_registration_failed(app, &binding, &e);
+            had_error = true;
         }
     }
 
     app.manage(state);
+    if !had_error {
+        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+    }
     info!("handy-keys shortcuts initialized");
     Ok(())
 }

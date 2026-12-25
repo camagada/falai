@@ -34,6 +34,7 @@ pub enum NoticeSource {
     Dictation,
     File,
     Model,
+    Shortcut,
 }
 
 /// The frontend maps each code to its text in `src/lib/notices.ts`.
@@ -51,6 +52,7 @@ pub enum NoticeCode {
     PostProcessFailed,
     FileTranscriptionFailed,
     FilePostProcessFailed,
+    ShortcutRegistrationFailed,
 }
 
 impl NoticeCode {
@@ -65,7 +67,8 @@ impl NoticeCode {
             | Self::RecordingFailed
             | Self::ModelLoadFailed
             | Self::NoModelSelected
-            | Self::FileTranscriptionFailed => NoticeLevel::Error,
+            | Self::FileTranscriptionFailed
+            | Self::ShortcutRegistrationFailed => NoticeLevel::Error,
             Self::PostProcessFailed | Self::FilePostProcessFailed => NoticeLevel::Warning,
         }
     }
@@ -85,6 +88,7 @@ impl NoticeCode {
             Self::PostProcessFailed => &strings.post_process_failed_title,
             Self::FileTranscriptionFailed => &strings.file_transcription_failed_title,
             Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
+            Self::ShortcutRegistrationFailed => &strings.shortcut_registration_failed_title,
         }
     }
 }
@@ -338,5 +342,11 @@ mod tests {
             NoticeCode::ModelLoadFailed,
             NoticeSource::Model
         )));
+        let shortcut_notice = Notice::new(
+            NoticeCode::ShortcutRegistrationFailed,
+            NoticeSource::Shortcut,
+        );
+        assert_eq!(shortcut_notice.level, NoticeLevel::Error);
+        assert!(!should_play_error_sound(&shortcut_notice));
     }
 }
