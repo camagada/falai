@@ -53,6 +53,11 @@ enum ManagerCommand {
         binding_id: String,
         response: Sender<Result<(), String>>,
     },
+    IsRegistered {
+        binding_id: String,
+        hotkey_string: String,
+        response: Sender<bool>,
+    },
     Shutdown,
 }
 
@@ -161,6 +166,17 @@ impl HandyKeysState {
                         );
                         let _ = response.send(result);
                     }
+                    ManagerCommand::IsRegistered {
+                        binding_id,
+                        hotkey_string,
+                        response,
+                    } => {
+                        let registered = binding_to_hotkey
+                            .get(&binding_id)
+                            .and_then(|id| hotkey_to_binding.get(id))
+                            .is_some_and(|(_, hk)| hk == &hotkey_string);
+                        let _ = response.send(registered);
+                    }
                     ManagerCommand::Shutdown => {
                         info!("handy-keys manager thread shutting down");
                         break;
@@ -253,6 +269,25 @@ impl HandyKeysState {
 
         rx.recv()
             .map_err(|_| "Failed to receive unregister response")?
+    }
+
+    /// Check whether `binding` is currently registered with the exact same hotkey.
+    pub fn is_registered(&self, binding: &ShortcutBinding) -> bool {
+        let (tx, rx) = mpsc::channel();
+        let Ok(sender) = self.command_sender.lock() else {
+            return false;
+        };
+        if sender
+            .send(ManagerCommand::IsRegistered {
+                binding_id: binding.id.clone(),
+                hotkey_string: binding.current_binding.clone(),
+                response: tx,
+            })
+            .is_err()
+        {
+            return false;
+        }
+        rx.recv().unwrap_or(false)
     }
 
     /// Start recording mode for a specific binding
@@ -473,6 +508,12 @@ pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<
         .try_state::<HandyKeysState>()
         .ok_or("HandyKeysState not initialized")?;
     state.unregister(&binding)
+}
+
+/// Check whether `binding` is already registered in handy-keys.
+pub(crate) fn is_shortcut_registered(app: &AppHandle, binding: &ShortcutBinding) -> bool {
+    app.try_state::<HandyKeysState>()
+        .is_some_and(|state| state.is_registered(binding))
 }
 
 /// Start key recording mode

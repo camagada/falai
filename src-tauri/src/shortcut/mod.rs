@@ -276,6 +276,7 @@ fn restore_registration(app: &AppHandle, binding: &ShortcutBinding) {
             "Failed to restore previous binding '{}' ({}): {}",
             binding.id, binding.current_binding, e
         );
+        raise_shortcut_registration_failed(app, binding, &e);
     }
 }
 
@@ -304,28 +305,43 @@ pub fn suspend_all_shortcuts(app: &AppHandle) {
     }
 }
 
+fn is_shortcut_registered(
+    app: &AppHandle,
+    implementation: KeyboardImplementation,
+    binding: &ShortcutBinding,
+) -> bool {
+    match implementation {
+        KeyboardImplementation::Tauri => {
+            tauri_impl::is_shortcut_registered(app, &binding.current_binding)
+        }
+        KeyboardImplementation::HandyKeys => handy_keys::is_shortcut_registered(app, binding),
+        KeyboardImplementation::None => true,
+    }
+}
+
+fn shortcut_registration_notice(binding: &ShortcutBinding, error: &str) -> crate::notices::Notice {
+    crate::notices::Notice::new(
+        crate::notices::NoticeCode::ShortcutRegistrationFailed,
+        crate::notices::NoticeSource::Shortcut,
+    )
+    .with_detail(format!(
+        "{} ({}): {}",
+        binding.name, binding.current_binding, error
+    ))
+}
+
 /// Raise a user-visible notice when a global shortcut fails to register.
 pub(crate) fn raise_shortcut_registration_failed(
     app: &AppHandle,
     binding: &ShortcutBinding,
     error: &str,
 ) {
-    crate::notices::raise(
-        app,
-        crate::notices::Notice::new(
-            crate::notices::NoticeCode::ShortcutRegistrationFailed,
-            crate::notices::NoticeSource::Shortcut,
-        )
-        .with_detail(format!(
-            "{} ({}): {}",
-            binding.name, binding.current_binding, error
-        )),
-    );
+    crate::notices::raise(app, shortcut_registration_notice(binding, error));
 }
 
 /// Re-register every binding from settings after shortcut recording ends.
-/// Already-registered Tauri shortcuts are skipped cleanly so idempotent calls
-/// don't raise false errors; genuine registration failures raise a notice.
+/// Already-registered shortcuts are skipped cleanly across backends so
+/// idempotent calls don't raise false errors; genuine failures raise a notice.
 pub fn resume_all_shortcuts(app: &AppHandle) {
     let settings = get_settings(app);
     let mut had_error = false;
@@ -336,9 +352,7 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         if id == "transcribe_with_post_process" && !settings.post_process_enabled {
             continue;
         }
-        if settings.keyboard_implementation == KeyboardImplementation::Tauri
-            && tauri_impl::is_shortcut_registered(app, &binding.current_binding)
-        {
+        if is_shortcut_registered(app, settings.keyboard_implementation, binding) {
             continue;
         }
         if let Err(e) = register_shortcut(app, binding.clone()) {
@@ -529,6 +543,7 @@ fn register_all_shortcuts_for_implementation(
     implementation: KeyboardImplementation,
 ) -> Vec<String> {
     let mut reset_bindings = Vec::new();
+    let mut had_error = false;
     let default_bindings = settings::get_default_settings().bindings;
     let mut current_settings = settings::get_settings(app);
 
@@ -581,7 +596,12 @@ fn register_all_shortcuts_for_implementation(
                 id, implementation, e
             );
             raise_shortcut_registration_failed(app, &binding, &e);
+            had_error = true;
         }
+    }
+
+    if !had_error {
+        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
     }
 
     // Save settings if any bindings were reset
@@ -1588,6 +1608,9 @@ pub async fn get_available_accelerators(
 
 #[cfg(test)]
 mod tests {
+    use super::shortcut_registration_notice;
+    use crate::notices::{NoticeCode, NoticeLevel, NoticeSource};
+    use crate::settings::ShortcutBinding;
     use handy_keys::Hotkey;
     use tauri_plugin_global_shortcut::Shortcut;
 
@@ -1604,5 +1627,24 @@ mod tests {
             assert!(key.parse::<Shortcut>().is_ok(), "Tauri rejected {key}");
             assert!(key.parse::<Hotkey>().is_ok(), "HandyKeys rejected {key}");
         }
+    }
+
+    #[test]
+    fn shortcut_registration_notice_includes_binding_and_error_detail() {
+        let binding = ShortcutBinding {
+            id: "transcribe".to_string(),
+            name: "Transcribe".to_string(),
+            description: "Start dictation".to_string(),
+            default_binding: "ctrl+space".to_string(),
+            current_binding: "f8".to_string(),
+        };
+        let notice = shortcut_registration_notice(&binding, "Shortcut 'f8' is already in use");
+        assert_eq!(notice.code, NoticeCode::ShortcutRegistrationFailed);
+        assert_eq!(notice.source, NoticeSource::Shortcut);
+        assert_eq!(notice.level, NoticeLevel::Error);
+        assert_eq!(
+            notice.detail.as_deref(),
+            Some("Transcribe (f8): Shortcut 'f8' is already in use")
+        );
     }
 }
