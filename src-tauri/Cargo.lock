@@ -1738,7 +1738,7 @@ checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 
 [[package]]
 name = "falai"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "anyhow",
  "arboard",
