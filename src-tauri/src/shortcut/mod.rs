@@ -268,16 +268,28 @@ pub fn change_binding(
     })
 }
 
-/// Best-effort re-register of the previous binding after a failed change,
-/// so a failure leaves the user's shortcut working exactly as before.
-fn restore_registration(app: &AppHandle, binding: &ShortcutBinding) {
-    if let Err(e) = register_shortcut(app, binding.clone()) {
+fn restore_registration_with<R, N>(binding: &ShortcutBinding, register: R, on_error: N)
+where
+    R: FnOnce(ShortcutBinding) -> Result<(), String>,
+    N: FnOnce(&ShortcutBinding, &str),
+{
+    if let Err(e) = register(binding.clone()) {
         error!(
             "Failed to restore previous binding '{}' ({}): {}",
             binding.id, binding.current_binding, e
         );
-        raise_shortcut_registration_failed(app, binding, &e);
+        on_error(binding, &e);
     }
+}
+
+/// Best-effort re-register of the previous binding after a failed change,
+/// so a failure leaves the user's shortcut working exactly as before.
+fn restore_registration(app: &AppHandle, binding: &ShortcutBinding) {
+    restore_registration_with(
+        binding,
+        |b| register_shortcut(app, b),
+        |b, e| raise_shortcut_registration_failed(app, b, e),
+    );
 }
 
 #[tauri::command]
@@ -302,6 +314,12 @@ pub fn suspend_all_shortcuts(app: &AppHandle) {
                 id, e
             );
         }
+    }
+}
+
+fn finalize_registration_pass<C: FnOnce()>(had_error: bool, clear_notices: C) {
+    if !had_error {
+        clear_notices();
     }
 }
 
@@ -361,9 +379,9 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
             had_error = true;
         }
     }
-    if !had_error {
+    finalize_registration_pass(had_error, || {
         crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
-    }
+    });
 }
 
 /// Temporarily unregister all bindings while the user is recording a
@@ -600,9 +618,9 @@ fn register_all_shortcuts_for_implementation(
         }
     }
 
-    if !had_error {
+    finalize_registration_pass(had_error, || {
         crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
-    }
+    });
 
     // Save settings if any bindings were reset
     if !reset_bindings.is_empty() {
@@ -1646,5 +1664,54 @@ mod tests {
             notice.detail.as_deref(),
             Some("Transcribe (f8): Shortcut 'f8' is already in use")
         );
+    }
+
+    #[test]
+    fn restore_registration_notifies_only_on_failure() {
+        use super::restore_registration_with;
+        let binding = ShortcutBinding {
+            id: "transcribe".to_string(),
+            name: "Transcribe".to_string(),
+            description: "Start dictation".to_string(),
+            default_binding: "ctrl+space".to_string(),
+            current_binding: "f8".to_string(),
+        };
+
+        let mut notified = false;
+        restore_registration_with(
+            &binding,
+            |_| Ok(()),
+            |_, _| {
+                notified = true;
+            },
+        );
+        assert!(!notified);
+
+        let mut captured_error = None;
+        restore_registration_with(
+            &binding,
+            |_| Err("already in use".to_string()),
+            |b, err| {
+                assert_eq!(b.id, "transcribe");
+                captured_error = Some(err.to_string());
+            },
+        );
+        assert_eq!(captured_error.as_deref(), Some("already in use"));
+    }
+
+    #[test]
+    fn finalize_registration_pass_clears_notices_only_when_no_error() {
+        use super::finalize_registration_pass;
+
+        let mut cleared = false;
+        finalize_registration_pass(true, || {
+            cleared = true;
+        });
+        assert!(!cleared);
+
+        finalize_registration_pass(false, || {
+            cleared = true;
+        });
+        assert!(cleared);
     }
 }

@@ -171,10 +171,12 @@ impl HandyKeysState {
                         hotkey_string,
                         response,
                     } => {
-                        let registered = binding_to_hotkey
-                            .get(&binding_id)
-                            .and_then(|id| hotkey_to_binding.get(id))
-                            .is_some_and(|(_, hk)| hk == &hotkey_string);
+                        let registered = Self::is_hotkey_registered(
+                            &binding_to_hotkey,
+                            &hotkey_to_binding,
+                            &binding_id,
+                            &hotkey_string,
+                        );
                         let _ = response.send(registered);
                     }
                     ManagerCommand::Shutdown => {
@@ -193,6 +195,18 @@ impl HandyKeysState {
         }
 
         info!("handy-keys manager thread stopped");
+    }
+
+    fn is_hotkey_registered(
+        binding_to_hotkey: &HashMap<String, HotkeyId>,
+        hotkey_to_binding: &HashMap<HotkeyId, (String, String)>,
+        binding_id: &str,
+        hotkey_string: &str,
+    ) -> bool {
+        binding_to_hotkey
+            .get(binding_id)
+            .and_then(|id| hotkey_to_binding.get(id))
+            .is_some_and(|(_, hk)| hk == hotkey_string)
     }
 
     /// Register a hotkey
@@ -569,4 +583,42 @@ pub fn stop_handy_keys_recording(app: AppHandle) -> Result<(), String> {
     let result = state.stop_recording();
     super::resume_all_shortcuts(&app);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HandyKeysState;
+    use handy_keys::{Hotkey, HotkeyId};
+    use std::collections::HashMap;
+
+    #[test]
+    fn is_hotkey_registered_checks_binding_and_hotkey_match() {
+        let hotkey_id: HotkeyId = "ctrl+space".parse::<Hotkey>().unwrap().id();
+        let mut binding_to_hotkey = HashMap::new();
+        let mut hotkey_to_binding = HashMap::new();
+        binding_to_hotkey.insert("transcribe".to_string(), hotkey_id);
+        hotkey_to_binding.insert(
+            hotkey_id,
+            ("transcribe".to_string(), "ctrl+space".to_string()),
+        );
+
+        assert!(HandyKeysState::is_hotkey_registered(
+            &binding_to_hotkey,
+            &hotkey_to_binding,
+            "transcribe",
+            "ctrl+space",
+        ));
+        assert!(!HandyKeysState::is_hotkey_registered(
+            &binding_to_hotkey,
+            &hotkey_to_binding,
+            "transcribe",
+            "f8",
+        ));
+        assert!(!HandyKeysState::is_hotkey_registered(
+            &binding_to_hotkey,
+            &hotkey_to_binding,
+            "cancel",
+            "ctrl+space",
+        ));
+    }
 }
