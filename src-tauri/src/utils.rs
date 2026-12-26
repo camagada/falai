@@ -304,6 +304,14 @@ pub fn env_flag_enabled(name: &str) -> bool {
     }
 }
 
+/// Check `primary` env flag, falling back to `legacy` if `primary` is unset.
+pub fn env_flag_enabled_with_fallback(primary: &str, legacy: &str) -> bool {
+    match std::env::var(primary) {
+        Ok(_) => env_flag_enabled(primary),
+        Err(_) => env_flag_enabled(legacy),
+    }
+}
+
 #[cfg(target_os = "linux")]
 static GAMESCOPE_WSI_DISABLED_BY_FALAI: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -349,7 +357,15 @@ fn requested_gdk_backend(value: Option<&str>) -> Option<&str> {
 #[cfg(target_os = "linux")]
 pub fn apply_falai_gdk_backend() {
     let requested = std::env::var("FALAI_GDK_BACKEND").ok();
-    if let Some(backend) = requested_gdk_backend(requested.as_deref()) {
+    let backend = requested_gdk_backend(requested.as_deref()).map(str::to_owned);
+    let legacy = if backend.is_none() {
+        std::env::var("HANDY_GDK_BACKEND").ok()
+    } else {
+        None
+    };
+    if let Some(backend) =
+        backend.or_else(|| requested_gdk_backend(legacy.as_deref()).map(str::to_owned))
+    {
         std::env::set_var("GDK_BACKEND", backend);
     }
 }
@@ -429,5 +445,25 @@ mod tests {
             assert!(!env_flag_enabled("FALAI_TEST_FLAG_FALSY"), "{value:?}");
         }
         std::env::remove_var("FALAI_TEST_FLAG_FALSY");
+    }
+
+    #[test]
+    fn env_flag_enabled_with_fallback_uses_legacy_when_primary_unset() {
+        std::env::remove_var("FALAI_TEST_PRIMARY");
+        std::env::set_var("HANDY_TEST_LEGACY", "1");
+        assert!(env_flag_enabled_with_fallback(
+            "FALAI_TEST_PRIMARY",
+            "HANDY_TEST_LEGACY"
+        ));
+
+        // Explicit primary=0 overrides legacy=1.
+        std::env::set_var("FALAI_TEST_PRIMARY", "0");
+        assert!(!env_flag_enabled_with_fallback(
+            "FALAI_TEST_PRIMARY",
+            "HANDY_TEST_LEGACY"
+        ));
+
+        std::env::remove_var("FALAI_TEST_PRIMARY");
+        std::env::remove_var("HANDY_TEST_LEGACY");
     }
 }

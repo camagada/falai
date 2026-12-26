@@ -31,6 +31,38 @@ use crate::tray;
 
 // Note: Commands are accessed via shortcut::handy_keys:: in lib.rs
 
+static ACTIVE_KEYBOARD_IMPLEMENTATION: std::sync::RwLock<Option<KeyboardImplementation>> =
+    std::sync::RwLock::new(None);
+
+fn set_active_keyboard_implementation(implementation: KeyboardImplementation) {
+    let mut guard = ACTIVE_KEYBOARD_IMPLEMENTATION
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    *guard = Some(implementation);
+}
+
+pub(crate) fn active_keyboard_implementation(app: &AppHandle) -> KeyboardImplementation {
+    let guard = ACTIVE_KEYBOARD_IMPLEMENTATION
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
+    guard.unwrap_or_else(|| get_settings(app).keyboard_implementation)
+}
+
+pub(crate) fn should_auto_try_handy_keys_on_wayland(
+    is_wayland: bool,
+    configured: KeyboardImplementation,
+) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        is_wayland && configured == KeyboardImplementation::Tauri
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (is_wayland, configured);
+        false
+    }
+}
+
 /// Initialize shortcuts using the configured implementation
 pub fn init_shortcuts(app: &AppHandle) {
     let user_settings = settings::load_or_create_app_settings(app);
@@ -38,23 +70,50 @@ pub fn init_shortcuts(app: &AppHandle) {
     // Check which implementation to use
     match user_settings.keyboard_implementation {
         KeyboardImplementation::Tauri => {
+            if should_auto_try_handy_keys_on_wayland(
+                is_wayland_session(),
+                KeyboardImplementation::Tauri,
+            ) {
+                match handy_keys::init_shortcuts(app) {
+                    Ok(()) => {
+                        info!(
+                            "Wayland session detected: automatically activated HandyKeys shortcuts"
+                        );
+                        set_active_keyboard_implementation(KeyboardImplementation::HandyKeys);
+                        let mut settings = settings::get_settings(app);
+                        settings.keyboard_implementation = KeyboardImplementation::HandyKeys;
+                        settings::write_settings(app, settings);
+                        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+                        return;
+                    }
+                    Err(e) => {
+                        warn!(
+                            "Wayland session detected: HandyKeys unavailable ({}); falling back to Tauri shortcuts",
+                            e
+                        );
+                    }
+                }
+            }
+            set_active_keyboard_implementation(KeyboardImplementation::Tauri);
             tauri_impl::init_shortcuts(app);
         }
         KeyboardImplementation::HandyKeys => {
             if let Err(e) = handy_keys::init_shortcuts(app) {
                 error!("Failed to initialize handy-keys shortcuts: {}", e);
-                // Fall back to Tauri implementation and persist this fallback
-                warn!("Falling back to Tauri global shortcut implementation and saving fallback to settings");
-
-                // Update settings to persist the fallback so we don't retry HandyKeys on next launch
-                let mut settings = settings::get_settings(app);
-                settings.keyboard_implementation = KeyboardImplementation::Tauri;
-                settings::write_settings(app, settings);
-
+                // Fall back to Tauri in memory without overwriting the persisted
+                // HandyKeys preference so future launches retry HandyKeys automatically
+                // (e.g. after adding the user to the `input` group).
+                warn!(
+                    "Falling back to Tauri global shortcut implementation in memory (preserving HandyKeys setting)"
+                );
+                set_active_keyboard_implementation(KeyboardImplementation::Tauri);
                 tauri_impl::init_shortcuts(app);
+            } else {
+                set_active_keyboard_implementation(KeyboardImplementation::HandyKeys);
             }
         }
         KeyboardImplementation::None => {
+            set_active_keyboard_implementation(KeyboardImplementation::None);
             info!("Built-in keyboard shortcuts disabled; use CLI flags or signals");
         }
     }
@@ -135,8 +194,7 @@ fn reconcile_cancel_shortcut(app: &AppHandle) {
 
 /// Register a shortcut using the appropriate implementation
 pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
-    let settings = get_settings(app);
-    match settings.keyboard_implementation {
+    match active_keyboard_implementation(app) {
         KeyboardImplementation::Tauri => tauri_impl::register_shortcut(app, binding),
         KeyboardImplementation::HandyKeys => handy_keys::register_shortcut(app, binding),
         KeyboardImplementation::None => Ok(()),
@@ -145,8 +203,7 @@ pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<()
 
 /// Unregister a shortcut using the appropriate implementation
 pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
-    let settings = get_settings(app);
-    match settings.keyboard_implementation {
+    match active_keyboard_implementation(app) {
         KeyboardImplementation::Tauri => tauri_impl::unregister_shortcut(app, binding),
         KeyboardImplementation::HandyKeys => handy_keys::unregister_shortcut(app, binding),
         KeyboardImplementation::None => Ok(()),
@@ -228,7 +285,8 @@ pub fn change_binding(
     }
 
     // Validate the new shortcut for the current keyboard implementation
-    if let Err(e) = validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)
+    if let Err(e) =
+        validate_shortcut_for_implementation(&binding, active_keyboard_implementation(app))
     {
         warn!("change_binding validation error: {}", e);
         restore_registration(&app, &binding_to_modify);
@@ -398,6 +456,7 @@ pub(crate) fn raise_shortcut_registration_failed(
 /// idempotent calls don't raise false errors; genuine failures raise a notice.
 pub fn resume_all_shortcuts(app: &AppHandle) {
     let settings = get_settings(app);
+    let active_impl = active_keyboard_implementation(app);
     let mut had_error = false;
     for (id, binding) in &settings.bindings {
         if id == "cancel" {
@@ -406,7 +465,7 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         if id == "transcribe_with_post_process" && !settings.post_process_enabled {
             continue;
         }
-        if is_shortcut_registered(app, settings.keyboard_implementation, binding) {
+        if is_shortcut_registered(app, active_impl, binding) {
             continue;
         }
         if let Err(e) = register_shortcut(app, binding.clone()) {
@@ -416,10 +475,7 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         }
     }
     finalize_registration_pass(had_error, || {
-        if !should_warn_wayland_tauri_shortcuts(
-            is_wayland_session(),
-            settings.keyboard_implementation,
-        ) {
+        if !should_warn_wayland_tauri_shortcuts(is_wayland_session(), active_impl) {
             crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
         }
     });
@@ -465,11 +521,11 @@ pub fn change_keyboard_implementation_setting(
     implementation: String,
 ) -> Result<ImplementationChangeResult, String> {
     let current_settings = settings::get_settings(&app);
-    let current_impl = current_settings.keyboard_implementation;
+    let current_impl = active_keyboard_implementation(&app);
     let new_impl = parse_keyboard_implementation(&implementation);
 
     // If same implementation, nothing to do
-    if current_impl == new_impl {
+    if current_impl == new_impl && current_settings.keyboard_implementation == new_impl {
         return Ok(ImplementationChangeResult {
             success: true,
             reset_bindings: vec![],
@@ -488,6 +544,7 @@ pub fn change_keyboard_implementation_setting(
     let mut settings = settings::get_settings(&app);
     settings.keyboard_implementation = new_impl;
     settings::write_settings(&app, settings);
+    set_active_keyboard_implementation(new_impl);
 
     // Carbon fallback registrations use the Tauri plugin. Remove them before
     // registering the full Tauri implementation to avoid duplicate conflicts.
@@ -687,6 +744,7 @@ fn initialize_handy_keys_with_rollback(app: &AppHandle) -> Result<bool, String> 
         let mut settings = settings::get_settings(app);
         settings.keyboard_implementation = KeyboardImplementation::Tauri;
         settings::write_settings(app, settings);
+        set_active_keyboard_implementation(KeyboardImplementation::Tauri);
         crate::secure_input::reconcile_fallback(app);
         tauri_impl::init_shortcuts(app);
         return Err(format!(
@@ -1788,6 +1846,40 @@ mod tests {
         #[cfg(not(target_os = "linux"))]
         {
             assert!(!should_warn_wayland_tauri_shortcuts(
+                true,
+                KeyboardImplementation::Tauri
+            ));
+        }
+    }
+
+    #[test]
+    fn wayland_auto_try_handy_keys_detection() {
+        use super::should_auto_try_handy_keys_on_wayland;
+        use crate::settings::KeyboardImplementation;
+
+        #[cfg(target_os = "linux")]
+        {
+            assert!(should_auto_try_handy_keys_on_wayland(
+                true,
+                KeyboardImplementation::Tauri
+            ));
+            assert!(!should_auto_try_handy_keys_on_wayland(
+                false,
+                KeyboardImplementation::Tauri
+            ));
+            assert!(!should_auto_try_handy_keys_on_wayland(
+                true,
+                KeyboardImplementation::HandyKeys
+            ));
+            assert!(!should_auto_try_handy_keys_on_wayland(
+                true,
+                KeyboardImplementation::None
+            ));
+        }
+
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(!should_auto_try_handy_keys_on_wayland(
                 true,
                 KeyboardImplementation::Tauri
             ));
