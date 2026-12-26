@@ -55,21 +55,6 @@ pub(crate) fn active_keyboard_implementation(app: &AppHandle) -> KeyboardImpleme
     resolve_effective_keyboard_implementation(*guard, get_settings(app).keyboard_implementation)
 }
 
-pub(crate) fn should_auto_try_handy_keys_on_wayland(
-    is_wayland: bool,
-    configured: KeyboardImplementation,
-) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        is_wayland && configured == KeyboardImplementation::Tauri
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (is_wayland, configured);
-        false
-    }
-}
-
 /// Initialize shortcuts using the configured implementation
 pub fn init_shortcuts(app: &AppHandle) {
     let user_settings = settings::load_or_create_app_settings(app);
@@ -77,30 +62,6 @@ pub fn init_shortcuts(app: &AppHandle) {
     // Check which implementation to use
     match user_settings.keyboard_implementation {
         KeyboardImplementation::Tauri => {
-            if should_auto_try_handy_keys_on_wayland(
-                is_wayland_session(),
-                KeyboardImplementation::Tauri,
-            ) {
-                match handy_keys::init_shortcuts(app) {
-                    Ok(()) => {
-                        info!(
-                            "Wayland session detected: automatically activated HandyKeys shortcuts"
-                        );
-                        set_active_keyboard_implementation(KeyboardImplementation::HandyKeys);
-                        let mut settings = settings::get_settings(app);
-                        settings.keyboard_implementation = KeyboardImplementation::HandyKeys;
-                        settings::write_settings(app, settings);
-                        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
-                        return;
-                    }
-                    Err(e) => {
-                        warn!(
-                            "Wayland session detected: HandyKeys unavailable ({}); falling back to Tauri shortcuts",
-                            e
-                        );
-                    }
-                }
-            }
             set_active_keyboard_implementation(KeyboardImplementation::Tauri);
             tauri_impl::init_shortcuts(app);
         }
@@ -1852,40 +1813,6 @@ mod tests {
         #[cfg(not(target_os = "linux"))]
         {
             assert!(!should_warn_wayland_tauri_shortcuts(
-                true,
-                KeyboardImplementation::Tauri
-            ));
-        }
-    }
-
-    #[test]
-    fn wayland_auto_try_handy_keys_detection() {
-        use super::should_auto_try_handy_keys_on_wayland;
-        use crate::settings::KeyboardImplementation;
-
-        #[cfg(target_os = "linux")]
-        {
-            assert!(should_auto_try_handy_keys_on_wayland(
-                true,
-                KeyboardImplementation::Tauri
-            ));
-            assert!(!should_auto_try_handy_keys_on_wayland(
-                false,
-                KeyboardImplementation::Tauri
-            ));
-            assert!(!should_auto_try_handy_keys_on_wayland(
-                true,
-                KeyboardImplementation::HandyKeys
-            ));
-            assert!(!should_auto_try_handy_keys_on_wayland(
-                true,
-                KeyboardImplementation::None
-            ));
-        }
-
-        #[cfg(not(target_os = "linux"))]
-        {
-            assert!(!should_auto_try_handy_keys_on_wayland(
                 true,
                 KeyboardImplementation::Tauri
             ));
