@@ -601,12 +601,12 @@ pub fn stop_handy_keys_recording(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::HandyKeysState;
-    use handy_keys::{Hotkey, HotkeyId};
+    use handy_keys::HotkeyId;
     use std::collections::HashMap;
 
     #[test]
     fn is_hotkey_registered_checks_binding_and_hotkey_match() {
-        let hotkey_id: HotkeyId = "ctrl+space".parse::<Hotkey>().unwrap().id();
+        let hotkey_id: HotkeyId = serde_json::from_str("1").unwrap();
         let mut binding_to_hotkey = HashMap::new();
         let mut hotkey_to_binding = HashMap::new();
         binding_to_hotkey.insert("transcribe".to_string(), hotkey_id);

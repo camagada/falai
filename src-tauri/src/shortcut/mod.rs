@@ -55,18 +55,24 @@ pub(crate) fn active_keyboard_implementation(app: &AppHandle) -> KeyboardImpleme
     resolve_effective_keyboard_implementation(*guard, get_settings(app).keyboard_implementation)
 }
 
-/// Initialize shortcuts using the configured implementation
-pub fn init_shortcuts(app: &AppHandle) {
-    let user_settings = settings::load_or_create_app_settings(app);
-
-    // Check which implementation to use
-    match user_settings.keyboard_implementation {
+fn init_shortcuts_with<F1, F2, F3>(
+    configured: KeyboardImplementation,
+    init_tauri: F1,
+    init_handy_keys: F2,
+    on_none: F3,
+) -> KeyboardImplementation
+where
+    F1: FnOnce(),
+    F2: FnOnce() -> Result<(), String>,
+    F3: FnOnce(),
+{
+    match configured {
         KeyboardImplementation::Tauri => {
-            set_active_keyboard_implementation(KeyboardImplementation::Tauri);
-            tauri_impl::init_shortcuts(app);
+            init_tauri();
+            KeyboardImplementation::Tauri
         }
         KeyboardImplementation::HandyKeys => {
-            if let Err(e) = handy_keys::init_shortcuts(app) {
+            if let Err(e) = init_handy_keys() {
                 error!("Failed to initialize handy-keys shortcuts: {}", e);
                 // Fall back to Tauri in memory without overwriting the persisted
                 // HandyKeys preference so future launches retry HandyKeys automatically
@@ -74,17 +80,29 @@ pub fn init_shortcuts(app: &AppHandle) {
                 warn!(
                     "Falling back to Tauri global shortcut implementation in memory (preserving HandyKeys setting)"
                 );
-                set_active_keyboard_implementation(KeyboardImplementation::Tauri);
-                tauri_impl::init_shortcuts(app);
+                init_tauri();
+                KeyboardImplementation::Tauri
             } else {
-                set_active_keyboard_implementation(KeyboardImplementation::HandyKeys);
+                KeyboardImplementation::HandyKeys
             }
         }
         KeyboardImplementation::None => {
-            set_active_keyboard_implementation(KeyboardImplementation::None);
-            info!("Built-in keyboard shortcuts disabled; use CLI flags or signals");
+            on_none();
+            KeyboardImplementation::None
         }
     }
+}
+
+/// Initialize shortcuts using the configured implementation
+pub fn init_shortcuts(app: &AppHandle) {
+    let user_settings = settings::load_or_create_app_settings(app);
+    let active = init_shortcuts_with(
+        user_settings.keyboard_implementation,
+        || tauri_impl::init_shortcuts(app),
+        || handy_keys::init_shortcuts(app),
+        || info!("Built-in keyboard shortcuts disabled; use CLI flags or signals"),
+    );
+    set_active_keyboard_implementation(active);
 }
 
 /// Whether the recording lifecycle currently wants the cancel shortcut.
@@ -1847,5 +1865,46 @@ mod tests {
             ),
             KeyboardImplementation::HandyKeys
         );
+    }
+
+    #[test]
+    fn init_shortcuts_preserves_tauri_without_auto_switching_to_handy_keys() {
+        use super::init_shortcuts_with;
+        use crate::settings::KeyboardImplementation;
+
+        let mut tauri_called = false;
+        let mut handy_keys_called = false;
+        let active = init_shortcuts_with(
+            KeyboardImplementation::Tauri,
+            || tauri_called = true,
+            || {
+                handy_keys_called = true;
+                Ok(())
+            },
+            || panic!("on_none should not be called"),
+        );
+        assert_eq!(active, KeyboardImplementation::Tauri);
+        assert!(tauri_called);
+        assert!(!handy_keys_called);
+
+        let mut fallback_tauri_called = false;
+        let active_fallback = init_shortcuts_with(
+            KeyboardImplementation::HandyKeys,
+            || fallback_tauri_called = true,
+            || Err("permission denied".into()),
+            || panic!("on_none should not be called"),
+        );
+        assert_eq!(active_fallback, KeyboardImplementation::Tauri);
+        assert!(fallback_tauri_called);
+
+        let mut none_called = false;
+        let active_none = init_shortcuts_with(
+            KeyboardImplementation::None,
+            || panic!("init_tauri should not be called"),
+            || panic!("init_handy_keys should not be called"),
+            || none_called = true,
+        );
+        assert_eq!(active_none, KeyboardImplementation::None);
+        assert!(none_called);
     }
 }
