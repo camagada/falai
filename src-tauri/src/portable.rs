@@ -115,7 +115,7 @@ pub fn store_path(relative: &str) -> PathBuf {
     }
 }
 
-const LEGACY_APP_IDENTIFIER: &str = "com.pais.handy";
+const LEGACY_APP_IDENTIFIER: &str = "com.camagada.falai";
 
 /// Copy any files/directories from `src` into `dst` that do not already exist
 /// in `dst`, preserving existing files (such as `logs/`).
@@ -135,13 +135,16 @@ fn copy_dir_missing(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Migrate user data (settings, models, history) from a legacy app data
-/// directory (`com.pais.handy`) into `new_dir` (`com.camagada.falai`) if
+/// Migrate user data (settings, models, history) from `com.camagada.falai`
+/// (used in 0.20.0–0.20.3) into `new_dir` (`com.pais.handy`) if
 /// `new_dir/settings_store.json` does not exist yet. Idempotent and non-destructive.
 pub fn migrate_legacy_app_data_dir_paths(
     legacy_dir: &Path,
     new_dir: &Path,
 ) -> std::io::Result<bool> {
+    if legacy_dir == new_dir {
+        return Ok(false);
+    }
     if new_dir.join("settings_store.json").exists() {
         return Ok(false);
     }
@@ -152,7 +155,7 @@ pub fn migrate_legacy_app_data_dir_paths(
     Ok(true)
 }
 
-/// Best-effort migration from `com.pais.handy` to `com.camagada.falai` on
+/// Best-effort migration from `com.camagada.falai` to `com.pais.handy` on
 /// startup before `settings_store.json` or managers are initialized.
 pub fn migrate_legacy_app_data_dir(app: &tauri::AppHandle) {
     if data_dir().is_some() {
@@ -274,8 +277,10 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let legacy = root.join("com.pais.handy");
-        let new_dir = root.join("com.camagada.falai");
+        let legacy = root.join("com.camagada.falai");
+        let new_dir = root.join("com.pais.handy");
+
+        assert!(!migrate_legacy_app_data_dir_paths(&new_dir, &new_dir).unwrap());
 
         std::fs::create_dir_all(legacy.join("models")).unwrap();
         std::fs::write(
