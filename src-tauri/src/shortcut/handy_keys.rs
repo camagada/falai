@@ -100,8 +100,15 @@ impl HandyKeysState {
         // Create the manager here rather than inside the thread so a startup
         // failure (e.g. missing Accessibility permission) reaches the caller,
         // which can then fall back to the Tauri implementation.
-        let manager = HotkeyManager::new_with_blocking()
-            .map_err(|e| format!("Failed to create HotkeyManager: {e}"))?;
+        let manager = match HotkeyManager::new_with_blocking() {
+            Ok(manager) => manager,
+            Err(blocking_err) => {
+                warn!(
+                    "Blocking HotkeyManager unavailable ({blocking_err}); falling back to non-blocking HotkeyManager::new()"
+                );
+                HotkeyManager::new().map_err(|e| format!("Failed to create HotkeyManager: {e}"))?
+            }
+        };
         let thread_handle = thread::spawn(move || {
             Self::manager_thread(cmd_rx, app_clone, manager);
         });
