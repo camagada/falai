@@ -1,6 +1,6 @@
 [package]
 name = "falai"
-version = "0.20.5"
+version = "0.20.6"
 description = "Falai"
 authors = ["camagada"]
 edition = "2021"

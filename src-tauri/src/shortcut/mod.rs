@@ -293,7 +293,7 @@ pub fn change_binding(
 
     // Validate the new shortcut for the current keyboard implementation
     if let Err(e) =
-        validate_shortcut_for_implementation(&binding, active_keyboard_implementation(app))
+        validate_shortcut_for_implementation(&binding, active_keyboard_implementation(&app))
     {
         warn!("change_binding validation error: {}", e);
         restore_registration(&app, &binding_to_modify);
