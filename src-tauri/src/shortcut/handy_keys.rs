@@ -90,6 +90,21 @@ pub struct FrontendKeyEvent {
     pub hotkey_string: String,
 }
 
+fn create_hotkey_manager_with<T, E: std::fmt::Display>(
+    try_blocking: impl FnOnce() -> Result<T, E>,
+    try_non_blocking: impl FnOnce() -> Result<T, E>,
+) -> Result<T, String> {
+    match try_blocking() {
+        Ok(manager) => Ok(manager),
+        Err(blocking_err) => {
+            warn!(
+                "Blocking HotkeyManager unavailable ({blocking_err}); falling back to non-blocking HotkeyManager::new()"
+            );
+            try_non_blocking().map_err(|e| format!("Failed to create HotkeyManager: {e}"))
+        }
+    }
+}
+
 impl HandyKeysState {
     /// Create a new HandyKeysState
     pub fn new(app: AppHandle) -> Result<Self, String> {
@@ -100,15 +115,8 @@ impl HandyKeysState {
         // Create the manager here rather than inside the thread so a startup
         // failure (e.g. missing Accessibility permission) reaches the caller,
         // which can then fall back to the Tauri implementation.
-        let manager = match HotkeyManager::new_with_blocking() {
-            Ok(manager) => manager,
-            Err(blocking_err) => {
-                warn!(
-                    "Blocking HotkeyManager unavailable ({blocking_err}); falling back to non-blocking HotkeyManager::new()"
-                );
-                HotkeyManager::new().map_err(|e| format!("Failed to create HotkeyManager: {e}"))?
-            }
-        };
+        let manager =
+            create_hotkey_manager_with(HotkeyManager::new_with_blocking, HotkeyManager::new)?;
         let thread_handle = thread::spawn(move || {
             Self::manager_thread(cmd_rx, app_clone, manager);
         });
@@ -625,5 +633,40 @@ mod tests {
             "cancel",
             "ctrl+space",
         ));
+    }
+
+    #[test]
+    fn create_hotkey_manager_with_uses_blocking_when_available() {
+        let mut non_blocking_called = false;
+        let result = super::create_hotkey_manager_with(
+            || Ok::<_, &str>("blocking"),
+            || {
+                non_blocking_called = true;
+                Ok::<_, &str>("non-blocking")
+            },
+        );
+        assert_eq!(result.unwrap(), "blocking");
+        assert!(!non_blocking_called);
+    }
+
+    #[test]
+    fn create_hotkey_manager_with_falls_back_to_non_blocking() {
+        let result = super::create_hotkey_manager_with(
+            || Err::<&str, _>("uinput permission denied"),
+            || Ok::<_, &str>("non-blocking"),
+        );
+        assert_eq!(result.unwrap(), "non-blocking");
+    }
+
+    #[test]
+    fn create_hotkey_manager_with_errors_when_both_fail() {
+        let result = super::create_hotkey_manager_with(
+            || Err::<&str, _>("uinput permission denied"),
+            || Err::<&str, _>("input group missing"),
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            "Failed to create HotkeyManager: input group missing"
+        );
     }
 }
