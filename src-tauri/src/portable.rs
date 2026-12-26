@@ -115,6 +115,76 @@ pub fn store_path(relative: &str) -> PathBuf {
     }
 }
 
+const LEGACY_APP_IDENTIFIER: &str = "com.pais.handy";
+
+/// Copy any files/directories from `src` into `dst` that do not already exist
+/// in `dst`, preserving existing files (such as `logs/`).
+fn copy_dir_missing(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_missing(&src_path, &dst_path)?;
+        } else if file_type.is_file() && !dst_path.exists() {
+            std::fs::copy(&src_path, &dst_path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Migrate user data (settings, models, history) from a legacy app data
+/// directory (`com.pais.handy`) into `new_dir` (`com.camagada.falai`) if
+/// `new_dir/settings_store.json` does not exist yet. Idempotent and non-destructive.
+pub fn migrate_legacy_app_data_dir_paths(
+    legacy_dir: &Path,
+    new_dir: &Path,
+) -> std::io::Result<bool> {
+    if new_dir.join("settings_store.json").exists() {
+        return Ok(false);
+    }
+    if !legacy_dir.is_dir() {
+        return Ok(false);
+    }
+    copy_dir_missing(legacy_dir, new_dir)?;
+    Ok(true)
+}
+
+/// Best-effort migration from `com.pais.handy` to `com.camagada.falai` on
+/// startup before `settings_store.json` or managers are initialized.
+pub fn migrate_legacy_app_data_dir(app: &tauri::AppHandle) {
+    if data_dir().is_some() {
+        return;
+    }
+    let Ok(new_dir) = app.path().app_data_dir() else {
+        return;
+    };
+    let Some(parent) = new_dir.parent() else {
+        return;
+    };
+    let legacy_dir = parent.join(LEGACY_APP_IDENTIFIER);
+    match migrate_legacy_app_data_dir_paths(&legacy_dir, &new_dir) {
+        Ok(true) => {
+            log::info!(
+                "Migrated legacy app data from {} to {}",
+                legacy_dir.display(),
+                new_dir.display()
+            );
+        }
+        Ok(false) => {}
+        Err(e) => {
+            log::warn!(
+                "Failed to migrate legacy app data from {} to {}: {}",
+                legacy_dir.display(),
+                new_dir.display(),
+                e
+            );
+        }
+    }
+}
+
 /// Check if a marker file path contains the portable magic string.
 /// Extracted for testability.
 fn is_valid_portable_marker(path: &std::path::Path) -> bool {
@@ -193,5 +263,56 @@ mod tests {
         let data_dir = Path::new("portable-root").join("Data");
 
         assert_eq!(hugging_face_home(&data_dir), data_dir.join("huggingface"));
+    }
+
+    #[test]
+    fn test_migrate_legacy_app_data_dir_copies_missing_files_and_is_idempotent() {
+        let root = std::env::temp_dir().join(format!(
+            "falai_test_migrate_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let legacy = root.join("com.pais.handy");
+        let new_dir = root.join("com.camagada.falai");
+
+        std::fs::create_dir_all(legacy.join("models")).unwrap();
+        std::fs::write(
+            legacy.join("settings_store.json"),
+            r#"{"keyboard_implementation":"handy_keys"}"#,
+        )
+        .unwrap();
+        std::fs::write(legacy.join("models").join("model.bin"), b"weights").unwrap();
+        std::fs::create_dir_all(new_dir.join("logs")).unwrap();
+        std::fs::write(new_dir.join("logs").join("falai.log"), b"current").unwrap();
+
+        assert!(migrate_legacy_app_data_dir_paths(&legacy, &new_dir).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(new_dir.join("settings_store.json")).unwrap(),
+            r#"{"keyboard_implementation":"handy_keys"}"#
+        );
+        assert_eq!(
+            std::fs::read(new_dir.join("models").join("model.bin")).unwrap(),
+            b"weights"
+        );
+        assert_eq!(
+            std::fs::read(new_dir.join("logs").join("falai.log")).unwrap(),
+            b"current"
+        );
+
+        // Second run is a no-op and does not overwrite existing settings_store.json.
+        std::fs::write(
+            new_dir.join("settings_store.json"),
+            r#"{"keyboard_implementation":"tauri"}"#,
+        )
+        .unwrap();
+        assert!(!migrate_legacy_app_data_dir_paths(&legacy, &new_dir).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(new_dir.join("settings_store.json")).unwrap(),
+            r#"{"keyboard_implementation":"tauri"}"#
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

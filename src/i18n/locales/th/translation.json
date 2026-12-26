@@ -964,7 +964,9 @@
     "fileTranscriptionFailedTitle": "ถอดเสียงไฟล์ไม่สำเร็จ",
     "transcriptionFailedTitle": "ถอดเสียงไม่สำเร็จ",
     "shortcutRegistrationFailedTitle": "Shortcut Registration Failed",
-    "shortcutRegistrationFailed": "Could not register the shortcut. Another app may be using it, or try another key combination in Settings."
+    "shortcutRegistrationFailed": "Could not register the shortcut. Another app may be using it, or try another key combination in Settings.",
+    "waylandTauriShortcutsUnsupportedTitle": "Global Shortcuts Limited on Wayland",
+    "waylandTauriShortcutsUnsupported": "On Wayland, the Tauri shortcut backend may not receive global keystrokes while native Wayland windows are focused. Switch to HandyKeys in Settings > Advanced (with your user in the input group) or bind a desktop shortcut to: falai --toggle-transcription"
   },
   "notices": {
     "errorOne": "ข้อผิดพลาด {{n}} รายการ",

@@ -62,6 +62,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.shortcutRegistrationFailedTitle",
     explanation: (t) => t("errors.shortcutRegistrationFailed"),
   },
+  WaylandTauriShortcutsUnsupported: {
+    title: "errors.waylandTauriShortcutsUnsupportedTitle",
+    explanation: (t) => t("errors.waylandTauriShortcutsUnsupported"),
+  },
 };
 
 export const noticeDisplay = (code: NoticeCode) => NOTICE_DISPLAY[code];

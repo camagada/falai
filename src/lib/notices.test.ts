@@ -30,4 +30,34 @@ for (const [lang, expectedTitle] of [
   );
 }
 
+const waylandDisplay = noticeDisplay("WaylandTauriShortcutsUnsupported");
+assert.equal(
+  waylandDisplay.title,
+  "errors.waylandTauriShortcutsUnsupportedTitle",
+);
+assert.ok(
+  typeof waylandDisplay.explanation === "function",
+  "WaylandTauriShortcutsUnsupported must provide an explanation",
+);
+
+for (const [lang, expectedTitle] of [
+  ["en", "Global Shortcuts Limited on Wayland"],
+  ["pt", "Atalhos globais limitados no Wayland"],
+] as const) {
+  const json = JSON.parse(
+    readFileSync(
+      resolve(repoRoot, `src/i18n/locales/${lang}/translation.json`),
+      "utf8",
+    ),
+  ) as { errors?: Record<string, unknown> };
+  assert.equal(
+    json.errors?.waylandTauriShortcutsUnsupportedTitle,
+    expectedTitle,
+  );
+  assert.ok(
+    typeof json.errors?.waylandTauriShortcutsUnsupported === "string" &&
+      json.errors.waylandTauriShortcutsUnsupported.length > 0,
+  );
+}
+
 console.log("notices: all assertions passed");

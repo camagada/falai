@@ -954,6 +954,8 @@ pub fn run(cli_args: CliArgs) {
         .manage(cli_args.clone())
         .manage(notices::NoticeStore::default())
         .setup(move |app| {
+            portable::migrate_legacy_app_data_dir(app.handle());
+
             #[cfg(target_os = "windows")]
             log::info!(
                 "Vulkan layer policy: VK_LOADER_LAYERS_DISABLE={:?}, FALAI_KEEP_VULKAN_IMPLICIT_LAYERS={}",

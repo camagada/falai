@@ -323,6 +323,42 @@ fn finalize_registration_pass<C: FnOnce()>(had_error: bool, clear_notices: C) {
     }
 }
 
+pub(crate) fn is_wayland_session() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        crate::utils::is_wayland()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+pub(crate) fn should_warn_wayland_tauri_shortcuts(
+    is_wayland: bool,
+    implementation: KeyboardImplementation,
+) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        is_wayland && implementation == KeyboardImplementation::Tauri
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (is_wayland, implementation);
+        false
+    }
+}
+
+pub(crate) fn raise_wayland_tauri_shortcuts_warning(app: &AppHandle) {
+    crate::notices::raise(
+        app,
+        crate::notices::Notice::new(
+            crate::notices::NoticeCode::WaylandTauriShortcutsUnsupported,
+            crate::notices::NoticeSource::Shortcut,
+        ),
+    );
+}
+
 fn is_shortcut_registered(
     app: &AppHandle,
     implementation: KeyboardImplementation,
@@ -380,7 +416,12 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         }
     }
     finalize_registration_pass(had_error, || {
-        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+        if !should_warn_wayland_tauri_shortcuts(
+            is_wayland_session(),
+            settings.keyboard_implementation,
+        ) {
+            crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+        }
     });
 }
 
@@ -619,7 +660,11 @@ fn register_all_shortcuts_for_implementation(
     }
 
     finalize_registration_pass(had_error, || {
-        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+        if should_warn_wayland_tauri_shortcuts(is_wayland_session(), implementation) {
+            raise_wayland_tauri_shortcuts_warning(app);
+        } else {
+            crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+        }
     });
 
     // Save settings if any bindings were reset
@@ -1713,5 +1758,39 @@ mod tests {
             cleared = true;
         });
         assert!(cleared);
+    }
+
+    #[test]
+    fn wayland_tauri_shortcuts_warning_detection() {
+        use super::should_warn_wayland_tauri_shortcuts;
+        use crate::settings::KeyboardImplementation;
+
+        #[cfg(target_os = "linux")]
+        {
+            assert!(should_warn_wayland_tauri_shortcuts(
+                true,
+                KeyboardImplementation::Tauri
+            ));
+            assert!(!should_warn_wayland_tauri_shortcuts(
+                false,
+                KeyboardImplementation::Tauri
+            ));
+            assert!(!should_warn_wayland_tauri_shortcuts(
+                true,
+                KeyboardImplementation::HandyKeys
+            ));
+            assert!(!should_warn_wayland_tauri_shortcuts(
+                true,
+                KeyboardImplementation::None
+            ));
+        }
+
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(!should_warn_wayland_tauri_shortcuts(
+                true,
+                KeyboardImplementation::Tauri
+            ));
+        }
     }
 }

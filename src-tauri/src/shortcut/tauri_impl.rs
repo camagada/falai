@@ -40,7 +40,14 @@ pub fn init_shortcuts(app: &AppHandle) {
     }
 
     if !had_error {
-        crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+        if super::should_warn_wayland_tauri_shortcuts(
+            super::is_wayland_session(),
+            crate::settings::KeyboardImplementation::Tauri,
+        ) {
+            super::raise_wayland_tauri_shortcuts_warning(app);
+        } else {
+            crate::notices::clear(app, crate::notices::NoticeSource::Shortcut);
+        }
     }
 }
 

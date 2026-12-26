@@ -53,6 +53,7 @@ pub enum NoticeCode {
     FileTranscriptionFailed,
     FilePostProcessFailed,
     ShortcutRegistrationFailed,
+    WaylandTauriShortcutsUnsupported,
 }
 
 impl NoticeCode {
@@ -69,7 +70,9 @@ impl NoticeCode {
             | Self::NoModelSelected
             | Self::FileTranscriptionFailed
             | Self::ShortcutRegistrationFailed => NoticeLevel::Error,
-            Self::PostProcessFailed | Self::FilePostProcessFailed => NoticeLevel::Warning,
+            Self::PostProcessFailed
+            | Self::FilePostProcessFailed
+            | Self::WaylandTauriShortcutsUnsupported => NoticeLevel::Warning,
         }
     }
 
@@ -89,6 +92,9 @@ impl NoticeCode {
             Self::FileTranscriptionFailed => &strings.file_transcription_failed_title,
             Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
             Self::ShortcutRegistrationFailed => &strings.shortcut_registration_failed_title,
+            Self::WaylandTauriShortcutsUnsupported => {
+                &strings.wayland_tauri_shortcuts_unsupported_title
+            }
         }
     }
 }
@@ -348,5 +354,12 @@ mod tests {
         );
         assert_eq!(shortcut_notice.level, NoticeLevel::Error);
         assert!(!should_play_error_sound(&shortcut_notice));
+
+        let wayland_notice = Notice::new(
+            NoticeCode::WaylandTauriShortcutsUnsupported,
+            NoticeSource::Shortcut,
+        );
+        assert_eq!(wayland_notice.level, NoticeLevel::Warning);
+        assert!(!should_play_error_sound(&wayland_notice));
     }
 }
