@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type } from "@tauri-apps/plugin-os";
 import { SettingContainer } from "../../ui/SettingContainer";
@@ -6,6 +6,7 @@ import { Dropdown, type DropdownOption } from "../../ui/Dropdown";
 import { useSettings } from "../../../hooks/useSettings";
 import { commands } from "@/bindings";
 import { notify } from "@/stores/noticeStore";
+import { resolveEffectiveKeyboardImplementation } from "@/lib/utils/keyboardImplementation";
 
 const KEYBOARD_IMPLEMENTATION_OPTIONS: DropdownOption[] = [
   { value: "tauri", label: "Tauri Global Shortcut" },
@@ -25,8 +26,28 @@ export const KeyboardImplementationSelector: React.FC<
 > = ({ descriptionMode = "tooltip", grouped = false }) => {
   const { t } = useTranslation();
   const { getSetting, isUpdating, refreshSettings } = useSettings();
-  const currentImplementation =
-    getSetting("keyboard_implementation") ?? "tauri";
+  const storedImplementation = getSetting("keyboard_implementation");
+  const [activeImplementation, setActiveImplementation] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    commands
+      .getKeyboardImplementation()
+      .then((impl) => {
+        if (!cancelled) setActiveImplementation(impl);
+      })
+      .catch(console.error);
+    return () => {
+      cancelled = true;
+    };
+  }, [storedImplementation]);
+
+  const currentImplementation = resolveEffectiveKeyboardImplementation(
+    activeImplementation,
+    storedImplementation,
+  );
 
   const handleSelect = async (value: string) => {
     if (value === currentImplementation) return;
@@ -40,6 +61,10 @@ export const KeyboardImplementationSelector: React.FC<
           result.error,
         );
         notify({ title: String(result.error) });
+        const impl = await commands
+          .getKeyboardImplementation()
+          .catch(() => null);
+        if (impl) setActiveImplementation(impl);
         return;
       }
 
@@ -52,6 +77,8 @@ export const KeyboardImplementationSelector: React.FC<
       }
 
       await refreshSettings();
+      const impl = await commands.getKeyboardImplementation().catch(() => null);
+      if (impl) setActiveImplementation(impl);
     } catch (error) {
       console.error("Failed to update keyboard implementation:", error);
       notify({ title: String(error) });

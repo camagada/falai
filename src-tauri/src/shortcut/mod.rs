@@ -41,11 +41,18 @@ fn set_active_keyboard_implementation(implementation: KeyboardImplementation) {
     *guard = Some(implementation);
 }
 
+pub(crate) fn resolve_effective_keyboard_implementation(
+    active: Option<KeyboardImplementation>,
+    stored: KeyboardImplementation,
+) -> KeyboardImplementation {
+    active.unwrap_or(stored)
+}
+
 pub(crate) fn active_keyboard_implementation(app: &AppHandle) -> KeyboardImplementation {
     let guard = ACTIVE_KEYBOARD_IMPLEMENTATION
         .read()
         .unwrap_or_else(|e| e.into_inner());
-    guard.unwrap_or_else(|| get_settings(app).keyboard_implementation)
+    resolve_effective_keyboard_implementation(*guard, get_settings(app).keyboard_implementation)
 }
 
 pub(crate) fn should_auto_try_handy_keys_on_wayland(
@@ -588,8 +595,7 @@ pub fn change_keyboard_implementation_setting(
 #[tauri::command]
 #[specta::specta]
 pub fn get_keyboard_implementation(app: AppHandle) -> String {
-    let settings = settings::get_settings(&app);
-    match settings.keyboard_implementation {
+    match active_keyboard_implementation(&app) {
         KeyboardImplementation::Tauri => "tauri".to_string(),
         KeyboardImplementation::HandyKeys => "handy_keys".to_string(),
         KeyboardImplementation::None => "none".to_string(),
@@ -1884,5 +1890,35 @@ mod tests {
                 KeyboardImplementation::Tauri
             ));
         }
+    }
+
+    #[test]
+    fn effective_vs_stored_keyboard_implementation() {
+        use super::resolve_effective_keyboard_implementation;
+        use crate::settings::KeyboardImplementation;
+
+        // Fallback in memory (active = Tauri) overrides stored HandyKeys without mutating it.
+        assert_eq!(
+            resolve_effective_keyboard_implementation(
+                Some(KeyboardImplementation::Tauri),
+                KeyboardImplementation::HandyKeys
+            ),
+            KeyboardImplementation::Tauri
+        );
+
+        // Before init sets active, stored preference is used.
+        assert_eq!(
+            resolve_effective_keyboard_implementation(None, KeyboardImplementation::HandyKeys),
+            KeyboardImplementation::HandyKeys
+        );
+
+        // Auto-activated HandyKeys overrides stored Tauri.
+        assert_eq!(
+            resolve_effective_keyboard_implementation(
+                Some(KeyboardImplementation::HandyKeys),
+                KeyboardImplementation::Tauri
+            ),
+            KeyboardImplementation::HandyKeys
+        );
     }
 }

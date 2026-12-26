@@ -12,6 +12,7 @@ import {
   normalizeKey,
   type OSType,
 } from "@/lib/utils/keyboard";
+import { resolveEffectiveKeyboardImplementation } from "@/lib/utils/keyboardImplementation";
 
 interface HandyKeysEvent {
   modifiers: string[];
@@ -36,8 +37,30 @@ export const useShortcutCapture = (
 ) => {
   const { t } = useTranslation();
   const { getSetting, updateBinding } = useSettings();
-  const handyKeys =
-    !inert && getSetting("keyboard_implementation") === "handy_keys";
+  const storedImplementation = getSetting("keyboard_implementation");
+  const [activeImplementation, setActiveImplementation] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    if (inert) return;
+    let cancelled = false;
+    commands
+      .getKeyboardImplementation()
+      .then((impl) => {
+        if (!cancelled) setActiveImplementation(impl);
+      })
+      .catch(console.error);
+    return () => {
+      cancelled = true;
+    };
+  }, [inert, storedImplementation]);
+
+  const effectiveImplementation = resolveEffectiveKeyboardImplementation(
+    activeImplementation,
+    storedImplementation,
+  );
+  const handyKeys = !inert && effectiveImplementation === "handy_keys";
   const [capturing, setCapturing] = useState(false);
   const [partial, setPartial] = useState("");
   const onDoneRef = useRef(onDone);
