@@ -1150,6 +1150,32 @@ impl AudioRecordingManager {
         // closes are never scheduled).
         self.close_generation.fetch_add(1, Ordering::SeqCst);
 
+        match crate::audio_fix::corrigir_microfone_se_precisar() {
+            Ok(true) => {
+                self.invalidate_device_cache();
+                crate::notices::raise_without_overlay(
+                    &self.app_handle,
+                    crate::notices::Notice::new(
+                        crate::notices::NoticeCode::MicrophoneReactivated,
+                        crate::notices::NoticeSource::Dictation,
+                    ),
+                );
+            }
+            Ok(false) => {}
+            Err(msg) => {
+                error!("Microphone preflight failed: {msg}");
+                crate::notices::raise(
+                    &self.app_handle,
+                    crate::notices::Notice::new(
+                        crate::notices::NoticeCode::NoMicrophone,
+                        crate::notices::NoticeSource::Dictation,
+                    )
+                    .with_detail(msg.clone()),
+                );
+                return Err(anyhow::anyhow!(msg));
+            }
+        }
+
         // A recorder can fail just before this start, ahead of its failure
         // handler; the start then reports it. Reopen and try once more.
         let mut reopened = false;

@@ -44,6 +44,7 @@ pub enum NoticeCode {
     PasteFailed,
     PasteBlockedElevated,
     NoMicrophone,
+    MicrophoneReactivated,
     MicrophoneSilent,
     MicPermissionDenied,
     RecordingFailed,
@@ -72,7 +73,8 @@ impl NoticeCode {
             | Self::ShortcutRegistrationFailed => NoticeLevel::Error,
             Self::PostProcessFailed
             | Self::FilePostProcessFailed
-            | Self::WaylandTauriShortcutsUnsupported => NoticeLevel::Warning,
+            | Self::WaylandTauriShortcutsUnsupported
+            | Self::MicrophoneReactivated => NoticeLevel::Warning,
         }
     }
 
@@ -83,6 +85,7 @@ impl NoticeCode {
             Self::PasteFailed => &strings.paste_failed_title,
             Self::PasteBlockedElevated => &strings.paste_blocked_elevated_title,
             Self::NoMicrophone => &strings.no_input_device_title,
+            Self::MicrophoneReactivated => &strings.microphone_reactivated_title,
             Self::MicrophoneSilent => &strings.microphone_silent_title,
             Self::MicPermissionDenied => &strings.mic_permission_denied_title,
             Self::RecordingFailed => &strings.recording_failed_title,

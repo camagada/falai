@@ -60,4 +60,31 @@ for (const [lang, expectedTitle] of [
   );
 }
 
+const micReactivatedDisplay = noticeDisplay("MicrophoneReactivated");
+assert.equal(
+  micReactivatedDisplay.title,
+  "errors.microphoneReactivatedTitle",
+);
+assert.ok(
+  typeof micReactivatedDisplay.explanation === "function",
+  "MicrophoneReactivated must provide an explanation",
+);
+
+for (const [lang, expectedTitle] of [
+  ["en", "Microphone Reactivated"],
+  ["pt", "Microfone reativado"],
+] as const) {
+  const json = JSON.parse(
+    readFileSync(
+      resolve(repoRoot, `src/i18n/locales/${lang}/translation.json`),
+      "utf8",
+    ),
+  ) as { errors?: Record<string, unknown> };
+  assert.equal(json.errors?.microphoneReactivatedTitle, expectedTitle);
+  assert.ok(
+    typeof json.errors?.microphoneReactivated === "string" &&
+      json.errors.microphoneReactivated.length > 0,
+  );
+}
+
 console.log("notices: all assertions passed");

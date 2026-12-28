@@ -25,6 +25,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.noInputDeviceTitle",
     explanation: (t) => t("errors.noInputDevice"),
   },
+  MicrophoneReactivated: {
+    title: "errors.microphoneReactivatedTitle",
+    explanation: (t) => t("errors.microphoneReactivated"),
+  },
   MicrophoneSilent: {
     title: "errors.microphoneSilentTitle",
     explanation: (t) => t("errors.microphoneSilent"),

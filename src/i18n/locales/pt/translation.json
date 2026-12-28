@@ -966,7 +966,9 @@
     "shortcutRegistrationFailedTitle": "Falha ao registrar atalho",
     "shortcutRegistrationFailed": "Não foi possível registrar o atalho. Outro aplicativo pode estar usando essa tecla, ou tente outra combinação nas Configurações.",
     "waylandTauriShortcutsUnsupportedTitle": "Atalhos globais limitados no Wayland",
-    "waylandTauriShortcutsUnsupported": "No Wayland, a implementação Tauri não recebe atalhos globais quando janelas nativas estão em foco. Troque para HandyKeys em Configurações > Avançado (com usuário no grupo input) ou configure um atalho do sistema para: falai --toggle-transcription"
+    "waylandTauriShortcutsUnsupported": "No Wayland, a implementação Tauri não recebe atalhos globais quando janelas nativas estão em foco. Troque para HandyKeys em Configurações > Avançado (com usuário no grupo input) ou configure um atalho do sistema para: falai --toggle-transcription",
+    "microphoneReactivatedTitle": "Microfone reativado",
+    "microphoneReactivated": "O perfil de áudio foi ajustado automaticamente para reativar o microfone."
   },
   "notices": {
     "errorOne": "{{n}} erro",
