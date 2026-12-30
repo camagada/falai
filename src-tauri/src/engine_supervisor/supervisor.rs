@@ -112,6 +112,8 @@ pub struct LoadSpec {
     pub path: PathBuf,
     pub backend: Backend,
     pub device: DeviceSelector,
+    pub vad_path: Option<PathBuf>,
+    pub para_path: Option<PathBuf>,
 }
 
 impl LoadSpec {
@@ -130,6 +132,8 @@ impl LoadSpec {
             path: self.path.clone(),
             backend: Backend::Cpu,
             device: DeviceSelector::Auto,
+            vad_path: self.vad_path.clone(),
+            para_path: self.para_path.clone(),
         }
     }
 }
@@ -1327,6 +1331,8 @@ impl Worker {
             path: spec.path.clone(),
             backend: spec.backend,
             device: spec.device.clone(),
+            vad_path: spec.vad_path.clone(),
+            para_path: spec.para_path.clone(),
         };
         match self.call(&request, None, LOAD_TIMEOUT)? {
             Response::Loaded(info) => {
@@ -1631,6 +1637,8 @@ mod tests {
             path: env_path("HANDY_TEST_MODEL"),
             backend: Backend::Auto,
             device: DeviceSelector::Auto,
+            vad_path: None,
+            para_path: None,
         }
     }
 
@@ -2138,6 +2146,8 @@ mod tests {
             path: spec.path,
             backend: spec.backend,
             device: spec.device,
+            vad_path: spec.vad_path,
+            para_path: spec.para_path,
         };
         worker.call(&load, None, LOAD_TIMEOUT).unwrap();
         let run = Request::Run {

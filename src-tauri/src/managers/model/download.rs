@@ -5,6 +5,7 @@
 
 use super::{DownloadProgress, ModelManager, ProgressTarget};
 use anyhow::Result;
+use flate2::read::GzDecoder;
 use futures_util::StreamExt;
 use hf_hub::api::tokio::CancellationToken;
 use log::{info, warn};
@@ -12,8 +13,8 @@ use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 use std::fs;
 use std::fs::File;
-use std::io::{Read, Write};
-use std::path::Path;
+use std::io::{BufReader, Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
@@ -452,6 +453,33 @@ impl ModelManager {
         // host) this verification is what makes the fallback safe at all.
         Self::verify_file_with_events(model_id, partial_path, expected_sha256, emit).await?;
         Ok(HttpDownloadOutcome::Completed)
+    }
+
+    /// Decompress a `.gz` file at `gz_path` into `dest_path` atomically via a
+    /// temporary file in the destination directory, removing the temporary file
+    /// on any error so incomplete outputs never appear at `dest_path`.
+    pub(super) fn decompress_gzip_atomically(gz_path: &Path, dest_path: &Path) -> Result<()> {
+        if let Some(parent) = dest_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let gz_file = File::open(gz_path)?;
+        let mut decoder = GzDecoder::new(BufReader::new(gz_file));
+        let tmp_path = PathBuf::from(format!("{}.decompressing", dest_path.display()));
+        let copy_res = (|| -> Result<()> {
+            let mut out = File::create(&tmp_path)?;
+            std::io::copy(&mut decoder, &mut out)?;
+            out.flush()?;
+            Ok(())
+        })();
+        if let Err(e) = copy_res {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
+        }
+        if let Err(e) = fs::rename(&tmp_path, dest_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e.into());
+        }
+        Ok(())
     }
 }
 

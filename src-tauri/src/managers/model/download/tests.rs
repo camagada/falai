@@ -577,3 +577,37 @@ async fn http_cancel_during_stalled_body_keeps_partial() {
         "bytes received before the cancel must be kept for resume"
     );
 }
+
+#[test]
+fn decompress_gzip_atomically_writes_exact_bytes() {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+
+    let dir = TempDir::new().unwrap();
+    let gz_path = dir.path().join("model.tzf.partial");
+    let dest_path = dir.path().join("model.tzf");
+    let payload = b"TZF7tinyasr-test-payload";
+
+    {
+        let f = File::create(&gz_path).unwrap();
+        let mut enc = GzEncoder::new(f, Compression::default());
+        enc.write_all(payload).unwrap();
+        enc.finish().unwrap();
+    }
+
+    ModelManager::decompress_gzip_atomically(&gz_path, &dest_path).unwrap();
+    assert_eq!(fs::read(&dest_path).unwrap(), payload);
+    assert!(!dir.path().join("model.tzf.decompressing").exists());
+}
+
+#[test]
+fn decompress_gzip_atomically_cleans_temp_on_corrupt_gzip() {
+    let dir = TempDir::new().unwrap();
+    let gz_path = dir.path().join("corrupt.partial");
+    let dest_path = dir.path().join("corrupt.tzf");
+    fs::write(&gz_path, b"not valid gzip data").unwrap();
+
+    assert!(ModelManager::decompress_gzip_atomically(&gz_path, &dest_path).is_err());
+    assert!(!dest_path.exists());
+    assert!(!dir.path().join("corrupt.tzf.decompressing").exists());
+}

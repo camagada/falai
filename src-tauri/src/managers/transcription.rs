@@ -620,20 +620,37 @@ impl TranscriptionManager {
         // reload takes effect here). The worker resolves the selector
         // to a device handle, and rejects an index that isn't a
         // loadable device (a host without GPU access lists none).
-        let (backend, device) = match device_index {
-            Some(index) => (Backend::Auto, DeviceSelector::Index(index)),
-            None => {
-                let settings = get_settings(&self.app_handle);
-                let accelerator = settings.transcribe_accelerator;
-                match resolve_gpu_device(accelerator, settings.transcribe_gpu_device.as_deref()) {
-                    // Backend::Auto accepts an exact GPU device.
-                    Some(key) => (Backend::Auto, DeviceSelector::Key(key)),
-                    // Without a valid exact device, backend selection
-                    // handles the retired generic GPU state and host
-                    // CPU guard.
-                    None => (select_transcribe_backend(accelerator), DeviceSelector::Auto),
+        let is_tinyasr = model_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("tzf"));
+        let (backend, device) = if is_tinyasr {
+            // tinyasr is pure-Rust CPU-only; never spawn a GPU worker for it.
+            (Backend::Cpu, DeviceSelector::Auto)
+        } else {
+            match device_index {
+                Some(index) => (Backend::Auto, DeviceSelector::Index(index)),
+                None => {
+                    let settings = get_settings(&self.app_handle);
+                    let accelerator = settings.transcribe_accelerator;
+                    match resolve_gpu_device(accelerator, settings.transcribe_gpu_device.as_deref())
+                    {
+                        // Backend::Auto accepts an exact GPU device.
+                        Some(key) => (Backend::Auto, DeviceSelector::Key(key)),
+                        // Without a valid exact device, backend selection
+                        // handles the retired generic GPU state and host
+                        // CPU guard.
+                        None => (select_transcribe_backend(accelerator), DeviceSelector::Auto),
+                    }
                 }
             }
+        };
+        let (vad_path, para_path) = if is_tinyasr {
+            let vad = self.model_manager.tinyasr_vad_path();
+            let para = self.model_manager.tinyasr_para_path();
+            (Some(vad), para.exists().then_some(para))
+        } else {
+            (None, None)
         };
         let requested_device = format!("{:?}", device);
         let info = self
@@ -642,6 +659,8 @@ impl TranscriptionManager {
                 path: model_path.clone(),
                 backend,
                 device,
+                vad_path,
+                para_path,
             })
             .map_err(|e| {
                 // The worker's error already says it failed to load.

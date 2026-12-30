@@ -16,7 +16,8 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
 use transcribe_cpp::{
-    Backend, BackendMask, DeviceType, ErrorKind, Feature, Model, ModelOptions, Session, Stream,
+    Backend, BackendMask, Capabilities, DeviceType, ErrorKind, Feature, Model, ModelOptions,
+    RunOptions, Session, Stream, StreamText, StreamUpdate, TimestampKind, Transcript,
 };
 
 /// Prefix on worker log lines so the parent can tell them apart from raw
@@ -79,7 +80,7 @@ pub fn run() -> i32 {
     );
 
     let mut output = protocol_out;
-    let mut session: Option<(Session, LoadedInfo)> = None;
+    let mut session: Option<(LoadedSession, LoadedInfo)> = None;
 
     while let Ok(Incoming { request, pcm }) = requests.recv() {
         let finished_run = matches!(request, Request::Run { .. });
@@ -100,10 +101,18 @@ pub fn run() -> i32 {
                 path,
                 backend,
                 device,
+                vad_path,
+                para_path,
             } => {
                 // Free any previous model first to avoid holding two at once.
                 session = None;
-                match load(&path, backend, device) {
+                match load(
+                    &path,
+                    backend,
+                    device,
+                    vad_path.as_deref(),
+                    para_path.as_deref(),
+                ) {
                     Ok(loaded) => {
                         let info = loaded.1.clone();
                         session = Some(loaded);
@@ -113,7 +122,7 @@ pub fn run() -> i32 {
                 }
             }
             Request::Run { options } => match session.as_mut() {
-                Some((session, info)) => {
+                Some((LoadedSession::Cpp(session), info)) => {
                     if inject_fault("run", info.on_gpu) {
                         injected_backend_error()
                     } else {
@@ -123,16 +132,24 @@ pub fn run() -> i32 {
                         }
                     }
                 }
+                Some((LoadedSession::TinyAsr(models), _info)) => {
+                    match run_tinyasr(models, &pcm, &options) {
+                        Ok(transcript) => Response::Transcript(transcript),
+                        Err(e) => Response::Error(e),
+                    }
+                }
                 None => not_loaded(),
             },
             Request::StreamBegin { run, stream } => match session.as_mut() {
-                Some((session, info)) => match session.stream(&run, &stream) {
+                Some((LoadedSession::Cpp(session), info)) => match session.stream(&run, &stream) {
                     Ok(stream) => {
                         if write_message(&mut output, &Response::Ok, None).is_err() {
                             return 1;
                         }
                         let on_gpu = info.on_gpu;
-                        if let Err(e) = serve_stream(stream, &requests, &mut output, on_gpu) {
+                        if let Err(e) =
+                            serve_stream(ActiveStream::Cpp(stream), &requests, &mut output, on_gpu)
+                        {
                             error!("Protocol write failed during stream: {}", e);
                             return 1;
                         }
@@ -141,6 +158,27 @@ pub fn run() -> i32 {
                     }
                     Err(e) => run_error(e),
                 },
+                Some((LoadedSession::TinyAsr(models), _info)) => {
+                    match begin_tinyasr_stream(models, &run) {
+                        Ok(stream) => {
+                            if write_message(&mut output, &Response::Ok, None).is_err() {
+                                return 1;
+                            }
+                            if let Err(e) = serve_stream(
+                                ActiveStream::TinyAsr(stream),
+                                &requests,
+                                &mut output,
+                                false,
+                            ) {
+                                error!("Protocol write failed during stream: {}", e);
+                                return 1;
+                            }
+                            crate::memory::trim_freed_memory();
+                            continue;
+                        }
+                        Err(e) => Response::Error(e),
+                    }
+                }
                 None => not_loaded(),
             },
             Request::Feed | Request::Finalize { .. } | Request::StreamReset => {
@@ -193,7 +231,7 @@ fn exit_now(code: i32) -> ! {
 
 /// Serve requests against an active stream until it is finalized or reset.
 fn serve_stream(
-    mut stream: Stream<'_>,
+    mut stream: ActiveStream<'_>,
     requests: &mpsc::Receiver<Incoming>,
     output: &mut impl Write,
     on_gpu: bool,
@@ -205,13 +243,19 @@ fn serve_stream(
                     write_message(output, &injected_backend_error(), None)?;
                     continue;
                 }
-                match stream.feed(&pcm) {
-                    Ok(update) => {
-                        let text = (update.committed_changed || update.tentative_changed)
-                            .then(|| stream.text());
+                match &mut stream {
+                    ActiveStream::Cpp(s) => match s.feed(&pcm) {
+                        Ok(update) => {
+                            let text = (update.committed_changed || update.tentative_changed)
+                                .then(|| s.text());
+                            (Response::Fed { update, text }, false)
+                        }
+                        Err(e) => (run_error(e), false),
+                    },
+                    ActiveStream::TinyAsr(s) => {
+                        let (update, text) = s.feed(&pcm);
                         (Response::Fed { update, text }, false)
                     }
-                    Err(e) => (run_error(e), false),
                 }
             }
             Request::Finalize { want_language } => {
@@ -219,14 +263,29 @@ fn serve_stream(
                     write_message(output, &injected_backend_error(), None)?;
                     break;
                 }
-                match stream.finalize() {
-                    Ok(update) => {
-                        let language = if want_language {
-                            stream.snapshot().language
-                        } else {
-                            None
-                        };
-                        let text = stream.text();
+                match &mut stream {
+                    ActiveStream::Cpp(s) => match s.finalize() {
+                        Ok(update) => {
+                            let language = if want_language {
+                                s.snapshot().language
+                            } else {
+                                None
+                            };
+                            let text = s.text();
+                            (
+                                Response::Finalized {
+                                    update,
+                                    text,
+                                    language,
+                                },
+                                true,
+                            )
+                        }
+                        // Finalize ends the stream even when it fails.
+                        Err(e) => (run_error(e), true),
+                    },
+                    ActiveStream::TinyAsr(s) => {
+                        let (update, text, language) = s.finalize(want_language);
                         (
                             Response::Finalized {
                                 update,
@@ -236,12 +295,12 @@ fn serve_stream(
                             true,
                         )
                     }
-                    // Finalize ends the stream even when it fails.
-                    Err(e) => (run_error(e), true),
                 }
             }
             Request::StreamReset => {
-                stream.reset();
+                if let ActiveStream::Cpp(s) = &mut stream {
+                    s.reset();
+                }
                 (Response::Ok, true)
             }
             _ => (
@@ -277,11 +336,290 @@ fn injected_backend_error() -> Response {
     Response::BackendError("injected backend error".to_string())
 }
 
+enum LoadedSession {
+    Cpp(Session),
+    TinyAsr(tinyasr::Models),
+}
+
+enum ActiveStream<'a> {
+    Cpp(Stream<'a>),
+    TinyAsr(TinyAsrStream<'a>),
+}
+
+struct TinyAsrStream<'a> {
+    session: tinyasr::Session<'a>,
+    language: String,
+    committed: Vec<tinyasr::Word>,
+    tentative: Vec<tinyasr::Word>,
+    revision: i32,
+    input_received_ms: i64,
+}
+
+impl<'a> TinyAsrStream<'a> {
+    fn snapshot_parts(&self) -> (String, String, String) {
+        let committed_text = format_tinyasr_words(self.committed.iter());
+        let full_text = format_tinyasr_words(self.committed.iter().chain(self.tentative.iter()));
+        let tentative_text = full_text
+            .strip_prefix(&committed_text)
+            .map(str::to_string)
+            .unwrap_or_else(|| format_tinyasr_words(self.tentative.iter()));
+        (full_text, committed_text, tentative_text)
+    }
+
+    fn apply_events(&mut self, events: Vec<tinyasr::Event>) {
+        for event in events {
+            match event {
+                tinyasr::Event::Commit(words) => {
+                    self.committed.extend(words);
+                    self.tentative.clear();
+                }
+                tinyasr::Event::Replace(words) => {
+                    self.committed = words;
+                    self.tentative.clear();
+                }
+                tinyasr::Event::Partial { open, tail } => {
+                    self.tentative = open;
+                    self.tentative.extend(tail);
+                }
+                tinyasr::Event::Eou { .. } => {}
+            }
+        }
+    }
+
+    fn feed(&mut self, pcm: &[f32]) -> (StreamUpdate, Option<StreamText>) {
+        self.input_received_ms += (pcm.len() as i64 * 1000) / tinyasr::SAMPLE_RATE as i64;
+        let (_, prev_committed, prev_tentative) = self.snapshot_parts();
+        let events = self.session.push(pcm);
+        self.apply_events(events);
+        let (full, committed, tentative) = self.snapshot_parts();
+        let committed_changed = committed != prev_committed;
+        let tentative_changed = tentative != prev_tentative;
+        let result_changed = committed_changed || tentative_changed;
+        if result_changed {
+            self.revision += 1;
+        }
+        let update = StreamUpdate {
+            result_changed,
+            is_final: false,
+            revision: self.revision,
+            input_received_ms: self.input_received_ms,
+            audio_committed_ms: self.input_received_ms,
+            buffered_ms: 0,
+            committed_changed,
+            tentative_changed,
+        };
+        let text = result_changed.then_some(StreamText {
+            full,
+            committed,
+            tentative,
+        });
+        (update, text)
+    }
+
+    fn finalize(&mut self, want_language: bool) -> (StreamUpdate, StreamText, Option<String>) {
+        let (_, prev_committed, prev_tentative) = self.snapshot_parts();
+        let events = self.session.finish();
+        self.apply_events(events);
+        self.tentative.clear();
+        let (full, committed, tentative) = self.snapshot_parts();
+        let committed_changed = committed != prev_committed;
+        let tentative_changed = tentative != prev_tentative;
+        let result_changed = committed_changed || tentative_changed;
+        if result_changed {
+            self.revision += 1;
+        }
+        let update = StreamUpdate {
+            result_changed,
+            is_final: true,
+            revision: self.revision,
+            input_received_ms: self.input_received_ms,
+            audio_committed_ms: self.input_received_ms,
+            buffered_ms: 0,
+            committed_changed,
+            tentative_changed,
+        };
+        let text = StreamText {
+            full,
+            committed,
+            tentative,
+        };
+        let language = want_language.then(|| self.language.clone());
+        (update, text, language)
+    }
+}
+
+pub(crate) fn is_tinyasr_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("tzf"))
+}
+
+pub(crate) fn format_tinyasr_words<'a>(
+    words: impl IntoIterator<Item = &'a tinyasr::Word>,
+) -> String {
+    let mut out = String::new();
+    for w in words {
+        if w.text.is_empty() {
+            continue;
+        }
+        if !out.is_empty()
+            && !w.join
+            && !out.ends_with(['\n', ' ', '\t'])
+            && !w.text.starts_with(['\n', ' ', '\t'])
+        {
+            out.push(' ');
+        }
+        out.push_str(&w.text);
+    }
+    out
+}
+
+fn resolve_tinyasr_language(
+    models: &tinyasr::Models,
+    requested: Option<&str>,
+) -> Result<String, String> {
+    let langs = models.langs();
+    if let Some(raw) = requested {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+            if let Some(matched) = langs.iter().copied().find(|code| {
+                let norm = |s: &str| s.to_ascii_lowercase().replace('_', "-");
+                let a = norm(code);
+                let b = norm(trimmed);
+                a == b
+                    || a.split('-').next() == Some(b.as_str())
+                    || (b == "nb" && a.split('-').next() == Some("no"))
+                    || (b == "fil" && a.split('-').next() == Some("tl"))
+            }) {
+                return Ok(matched.to_string());
+            }
+            return Ok(trimmed.to_string());
+        }
+    }
+    if let [only] = langs.as_slice() {
+        return Ok((*only).to_string());
+    }
+    Err(format!(
+        "tinyasr model requires an explicit language (supported: {})",
+        langs.join(", ")
+    ))
+}
+
+fn run_tinyasr(
+    models: &tinyasr::Models,
+    pcm: &[f32],
+    options: &RunOptions,
+) -> Result<Transcript, String> {
+    let lang = resolve_tinyasr_language(models, options.language.as_deref())?;
+    let mut transcription = tinyasr::Transcription::new(models, &lang, tinyasr::DEFAULT_BEAM)?;
+    let phrase_refs: Vec<&str> = options
+        .vocabulary
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !phrase_refs.is_empty() {
+        transcription.set_context_phrases(&phrase_refs, tinyasr::DEFAULT_CONTEXT_SCORE);
+    }
+    transcription.push(pcm);
+    transcription.finish();
+    let words: Vec<tinyasr::Word> = transcription.flatten().collect();
+    let text = format_tinyasr_words(words.iter());
+    Ok(Transcript {
+        text: text.clone(),
+        raw_text: text,
+        language: Some(lang),
+        ..Default::default()
+    })
+}
+
+fn begin_tinyasr_stream<'a>(
+    models: &'a tinyasr::Models,
+    options: &RunOptions,
+) -> Result<TinyAsrStream<'a>, String> {
+    let lang = resolve_tinyasr_language(models, options.language.as_deref())?;
+    let mut session = tinyasr::Session::new(models, &lang, tinyasr::Options::default())?;
+    let phrase_refs: Vec<&str> = options
+        .vocabulary
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !phrase_refs.is_empty() {
+        session.set_context_phrases(&phrase_refs, tinyasr::DEFAULT_CONTEXT_SCORE);
+    }
+    Ok(TinyAsrStream {
+        session,
+        language: lang,
+        committed: Vec::new(),
+        tentative: Vec::new(),
+        revision: 0,
+        input_received_ms: 0,
+    })
+}
+
+fn load_tinyasr(
+    path: &Path,
+    vad_path: Option<&Path>,
+    para_path: Option<&Path>,
+) -> Result<(LoadedSession, LoadedInfo), String> {
+    let vad = vad_path
+        .ok_or_else(|| "tinyasr requires silero_vad.onnx (no VAD path provided)".to_string())?;
+    if !vad.exists() {
+        return Err(format!(
+            "tinyasr requires silero_vad.onnx at '{}' (not found)",
+            vad.display()
+        ));
+    }
+    let mut models = tinyasr::Models::load_file(path, vad)
+        .map_err(|e| format!("Failed to load tinyasr model: {e}"))?;
+    if let Some(para) = para_path.filter(|p| p.exists()) {
+        if let Err(e) = models.set_para_file(Some(para)) {
+            warn!("Failed to load tinypar model '{}': {}", para.display(), e);
+        }
+    }
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 4);
+    models.set_threads(threads);
+
+    let languages: Vec<String> = models.langs().into_iter().map(str::to_string).collect();
+    let info = LoadedInfo {
+        arch: "tinyasr".to_string(),
+        variant: "int4".to_string(),
+        on_gpu: false,
+        backend: "cpu".to_string(),
+        device: "CPU".to_string(),
+        device_uuid: None,
+        capabilities: Capabilities {
+            native_sample_rate: tinyasr::SAMPLE_RATE as i32,
+            languages,
+            translate_target_languages: Vec::new(),
+            max_timestamp_kind: TimestampKind::Word,
+            supports_language_detect: false,
+            supports_translate: false,
+            supports_streaming: true,
+            supports_spec_decode: false,
+            max_audio_ms: 0,
+        },
+        supports_initial_prompt: false,
+        supports_long_form: true,
+        supports_vocabulary: true,
+    };
+    Ok((LoadedSession::TinyAsr(models), info))
+}
+
 fn load(
     path: &Path,
     backend: Backend,
     selector: DeviceSelector,
-) -> Result<(Session, LoadedInfo), String> {
+    vad_path: Option<&Path>,
+    para_path: Option<&Path>,
+) -> Result<(LoadedSession, LoadedInfo), String> {
+    if is_tinyasr_path(path) {
+        return load_tinyasr(path, vad_path, para_path);
+    }
     let device = match selector {
         DeviceSelector::Auto => None,
         DeviceSelector::Key(key) => {
@@ -349,7 +687,7 @@ fn load(
         supports_long_form: model.supports(Feature::LongForm),
         supports_vocabulary: model.supports(Feature::Vocabulary),
     };
-    Ok((session, info))
+    Ok((LoadedSession::Cpp(session), info))
 }
 
 /// Debug-build fault injection for exercising crash/hang recovery:
@@ -514,5 +852,45 @@ fn take_stdout_for_protocol() -> io::Result<File> {
             return Err(io::Error::last_os_error());
         }
         Ok(File::from_raw_handle(handle as _))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_tinyasr_words, is_tinyasr_path};
+    use std::path::Path;
+
+    fn word(text: &str, join: bool) -> tinyasr::Word {
+        tinyasr::Word {
+            text: text.to_string(),
+            start: 0.0,
+            end: 0.0,
+            join,
+        }
+    }
+
+    #[test]
+    fn tinyasr_path_detection_handles_case() {
+        assert!(is_tinyasr_path(Path::new("/tmp/en-es-it-pt.tzf")));
+        assert!(is_tinyasr_path(Path::new("model.TZF")));
+        assert!(!is_tinyasr_path(Path::new("model.gguf")));
+        assert!(!is_tinyasr_path(Path::new("model.tzf.gz")));
+    }
+
+    #[test]
+    fn tinyasr_word_join_formats_spaces_and_newlines() {
+        let words = [
+            word("Hello", false),
+            word("world!", false),
+            word("\nNew", false),
+            word("sub", false),
+            word("word", true),
+            word("你好", false),
+            word("世界", true),
+        ];
+        assert_eq!(
+            format_tinyasr_words(words.iter()),
+            "Hello world!\nNew subword 你好世界"
+        );
     }
 }

@@ -875,7 +875,18 @@ pub struct ModelManager {
     /// One language detector transfer at a time, however many downloads
     /// want it.
     detector_download: tokio::sync::Mutex<()>,
+    /// One tinyasr shared-asset transfer (silero_vad.onnx / tinypar.tpar)
+    /// at a time.
+    tinyasr_assets_download: tokio::sync::Mutex<()>,
 }
+
+const TINYASR_VAD_FILENAME: &str = "silero_vad.onnx";
+const TINYASR_VAD_URL: &str =
+    "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/silero_vad.onnx.gz";
+const TINYASR_PARA_FILENAME: &str = "tinypar.tpar";
+const TINYASR_PARA_URL: &str =
+    "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/tinypar.tpar.gz";
+const TINYASR_BASE_URL: &str = "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models";
 
 impl ModelManager {
     pub fn new(app_handle: &AppHandle) -> Result<Self> {
@@ -1062,8 +1073,9 @@ impl ModelManager {
         // only insert ids not already present) instead of showing as a bare cache
         // find. Additive — see `seed_catalog_models`.
         Self::seed_catalog_models(&mut available_models);
+        Self::seed_tinyasr_models(&mut available_models);
 
-        // Auto-discover custom transcribe-cpp models (.bin / .gguf) in the models directory
+        // Auto-discover custom transcribe-cpp models (.bin / .gguf / .tzf) in the models directory
         if let Err(e) = Self::discover_custom_transcribe_models(&models_dir, &mut available_models)
         {
             warn!("Failed to discover custom models: {}", e);
@@ -1079,6 +1091,7 @@ impl ModelManager {
             cancel_flags: Arc::new(Mutex::new(HashMap::new())),
             is_rescanning: Arc::new(AtomicBool::new(false)),
             detector_download: tokio::sync::Mutex::new(()),
+            tinyasr_assets_download: tokio::sync::Mutex::new(()),
         };
 
         // Migrate any bundled models to user directory
@@ -1131,6 +1144,145 @@ impl ModelManager {
             }
         }
         info!("Seeded {} catalog model(s) into the registry", added);
+    }
+
+    fn seed_tinyasr_models(available_models: &mut HashMap<String, ModelInfo>) {
+        use std::collections::hash_map::Entry;
+
+        struct TinyAsrSpec {
+            id: &'static str,
+            name: &'static str,
+            filename: &'static str,
+            size_mb: u64,
+            languages: &'static [&'static str],
+        }
+
+        const SPECS: &[TinyAsrSpec] = &[
+            TinyAsrSpec {
+                id: "tinyasr-en-es-it-pt",
+                name: "TinyASR Romance + EN",
+                filename: "en-es-it-pt.tzf",
+                size_mb: 31,
+                languages: &["en", "es", "it", "pt"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-fr-de",
+                name: "TinyASR French / German",
+                filename: "fr-de.tzf",
+                size_mb: 31,
+                languages: &["fr", "de"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-en-ru-uk",
+                name: "TinyASR Slavic + EN",
+                filename: "en-ru-uk.tzf",
+                size_mb: 32,
+                languages: &["en", "ru", "uk"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-zh",
+                name: "TinyASR Chinese",
+                filename: "zh.tzf",
+                size_mb: 36,
+                languages: &["zh"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-ja",
+                name: "TinyASR Japanese",
+                filename: "ja.tzf",
+                size_mb: 37,
+                languages: &["ja"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-ko",
+                name: "TinyASR Korean",
+                filename: "ko.tzf",
+                size_mb: 36,
+                languages: &["ko"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-ar",
+                name: "TinyASR Arabic",
+                filename: "ar.tzf",
+                size_mb: 30,
+                languages: &["ar"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-hi-mr-ur",
+                name: "TinyASR Indo-Aryan",
+                filename: "hi-mr-ur.tzf",
+                size_mb: 30,
+                languages: &["hi", "mr", "ur"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-nl-sv-no-da-is-af",
+                name: "TinyASR Germanic",
+                filename: "nl-sv-no-da-is-af.tzf",
+                size_mb: 37,
+                languages: &["nl", "sv", "no", "da", "is", "af"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-pl-cs-sk",
+                name: "TinyASR West Slavic",
+                filename: "pl-cs-sk.tzf",
+                size_mb: 30,
+                languages: &["pl", "cs", "sk"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-tr-az",
+                name: "TinyASR Turkish / Azerbaijani",
+                filename: "tr-az.tzf",
+                size_mb: 30,
+                languages: &["tr", "az"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-id-ms",
+                name: "TinyASR Indonesian / Malay",
+                filename: "id-ms.tzf",
+                size_mb: 30,
+                languages: &["id", "ms"],
+            },
+            TinyAsrSpec {
+                id: "tinyasr-vi",
+                name: "TinyASR Vietnamese",
+                filename: "vi.tzf",
+                size_mb: 35,
+                languages: &["vi"],
+            },
+        ];
+
+        let mut added = 0usize;
+        for spec in SPECS {
+            if let Entry::Vacant(slot) = available_models.entry(spec.id.to_string()) {
+                let languages: Vec<String> =
+                    spec.languages.iter().map(|s| (*s).to_string()).collect();
+                slot.insert(ModelInfo {
+                    id: spec.id.to_string(),
+                    name: spec.name.to_string(),
+                    description: "Fast pure-Rust CPU streaming model (tinyasr).".to_string(),
+                    filename: spec.filename.to_string(),
+                    source: ModelSource::Url {
+                        url: format!("{}/{}.gz", TINYASR_BASE_URL, spec.filename),
+                        sha256: None,
+                    },
+                    size_mb: spec.size_mb,
+                    is_downloaded: false,
+                    is_downloading: false,
+                    partial_size: 0,
+                    accuracy_score: 0.70,
+                    speed_score: 0.90,
+                    supports_translation: false,
+                    is_recommended: false,
+                    supports_language_selection: languages.len() > 1,
+                    supported_languages: languages,
+                    is_custom: false,
+                    supports_streaming: true,
+                    supports_language_detection: false,
+                });
+                added += 1;
+            }
+        }
+        info!("Seeded {} tinyasr model(s) into the registry", added);
     }
 
     /// Claim the single rescan slot. Returns a guard that releases it on drop,
@@ -1550,15 +1702,18 @@ impl ModelManager {
                 continue;
             }
 
-            // Only process Whisper-family model files: legacy GGML `.bin` or
-            // GGUF `.gguf` (both load through transcribe-cpp). Anything else —
+            // Only process supported model files: legacy GGML `.bin`, GGUF
+            // `.gguf` (transcribe-cpp), or tinyasr `.tzf`. Anything else —
             // including `.partial` downloads like "model.bin.partial" — is
-            // skipped, since it ends in neither extension. The model ID is the
-            // filename with its extension removed.
-            let (model_id, is_gguf) = if let Some(stem) = filename.strip_suffix(".bin") {
-                (stem.to_string(), false)
+            // skipped, since it ends in none of those extensions. The model ID
+            // is the filename with its extension removed.
+            let (model_id, is_gguf, is_tinyasr) = if let Some(stem) = filename.strip_suffix(".bin")
+            {
+                (stem.to_string(), false, false)
             } else if let Some(stem) = filename.strip_suffix(".gguf") {
-                (stem.to_string(), true)
+                (stem.to_string(), true, false)
+            } else if let Some(stem) = filename.strip_suffix(".tzf") {
+                (stem.to_string(), false, true)
             } else {
                 continue;
             };
@@ -1623,21 +1778,38 @@ impl ModelManager {
                 }
             };
 
-            // Probe GGUF headers for advertised capabilities so a dropped-in
-            // model surfaces streaming / translation / languages just like a
-            // Falai-downloaded one. Legacy `.bin` files have no GGUF header, so
-            // they stay "unknown" until transcribe-cpp reconciles them at load.
-            let probe = if is_gguf {
-                GgufHeaderProber.probe_file(&path)
+            let (caps, display_name) = if is_tinyasr {
+                let mut caps = CapabilityProbe::default();
+                caps.supports_streaming = Some(true);
+                caps.supports_translation = Some(false);
+                caps.supports_language_detect = Some(false);
+                (local_caps(&caps), fallback_display_name)
             } else {
-                CapabilityProbe::default()
+                // Probe GGUF headers for advertised capabilities so a dropped-in
+                // model surfaces streaming / translation / languages just like a
+                // Falai-downloaded one. Legacy `.bin` files have no GGUF header, so
+                // they stay "unknown" until transcribe-cpp reconciles them at load.
+                let probe = if is_gguf {
+                    GgufHeaderProber.probe_file(&path)
+                } else {
+                    CapabilityProbe::default()
+                };
+                let caps = local_caps(&probe);
+                let display_name = probed_display_name(&probe).unwrap_or(fallback_display_name);
+                (caps, display_name)
             };
-            let caps = local_caps(&probe);
-            let display_name = probed_display_name(&probe).unwrap_or(fallback_display_name);
 
             info!(
-                "Discovered custom transcribe-cpp model: {} ({}, {} MB, streaming={})",
-                model_id, filename, size_mb, caps.supports_streaming
+                "Discovered custom {} model: {} ({}, {} MB, streaming={})",
+                if is_tinyasr {
+                    "tinyasr"
+                } else {
+                    "transcribe-cpp"
+                },
+                model_id,
+                filename,
+                size_mb,
+                caps.supports_streaming
             );
 
             available_models.insert(
@@ -2285,9 +2457,13 @@ impl ModelManager {
         let partial_path = self
             .models_dir
             .join(format!("{}.partial", &model_info.filename));
+        let is_tinyasr = model_info.filename.ends_with(".tzf");
+        let missing_detector = self.missing_detector_for(&model_info);
+        let missing_tinyasr_vad = is_tinyasr && !self.tinyasr_vad_path().exists();
 
-        // Don't download if complete version already exists
-        if model_path.exists() {
+        // Don't download if complete version already exists (and any required
+        // shared assets / language detector are already present).
+        if model_path.exists() && !missing_tinyasr_vad && missing_detector.is_none() {
             // Clean up any partial file that might exist
             if partial_path.exists() {
                 let _ = fs::remove_file(&partial_path);
@@ -2320,29 +2496,61 @@ impl ModelManager {
             disarmed: false,
         };
 
-        // URL sources carry no authoritative size, so the helper falls back to
-        // the server's content-length for progress and completeness checks.
-        match self
-            .download_http_resumable(
-                &ProgressTarget::own(model_id),
-                &url,
-                &partial_path,
-                None,
-                expected_sha256.as_deref(),
-                &cancel_token,
-            )
-            .await?
-        {
-            HttpDownloadOutcome::Cancelled => {
+        if is_tinyasr {
+            if !self.ensure_tinyasr_assets(model_id, &cancel_token).await? {
                 info!("Download cancelled for: {}", model_id);
-                // Keep partial file for resume functionality.
-                // Guard handles is_downloading + cancel_flags cleanup on drop.
                 return Ok(());
             }
-            HttpDownloadOutcome::Completed => {}
+            if missing_detector.is_some() {
+                match self
+                    .fetch_language_detector(ProgressTarget::own(model_id), &cancel_token)
+                    .await
+                {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        info!("Download cancelled for: {}", model_id);
+                        return Ok(());
+                    }
+                    Err(e) => warn!(
+                        "Language detector download failed; continuing with {}: {:#}",
+                        model_id, e
+                    ),
+                }
+            }
         }
 
-        fs::rename(&partial_path, &model_path)?;
+        if !model_path.exists() {
+            // URL sources carry no authoritative size, so the helper falls back to
+            // the server's content-length for progress and completeness checks.
+            match self
+                .download_http_resumable(
+                    &ProgressTarget::own(model_id),
+                    &url,
+                    &partial_path,
+                    None,
+                    expected_sha256.as_deref(),
+                    &cancel_token,
+                )
+                .await?
+            {
+                HttpDownloadOutcome::Cancelled => {
+                    info!("Download cancelled for: {}", model_id);
+                    // Keep partial file for resume functionality.
+                    // Guard handles is_downloading + cancel_flags cleanup on drop.
+                    return Ok(());
+                }
+                HttpDownloadOutcome::Completed => {}
+            }
+
+            if url.ends_with(".gz") && !model_info.filename.ends_with(".gz") {
+                Self::decompress_gzip_atomically(&partial_path, &model_path)?;
+                let _ = fs::remove_file(&partial_path);
+            } else {
+                fs::rename(&partial_path, &model_path)?;
+            }
+        } else if partial_path.exists() {
+            let _ = fs::remove_file(&partial_path);
+        }
 
         // Disarm the guard — success path does its own cleanup because it
         // additionally sets is_downloaded = true.
@@ -2565,6 +2773,90 @@ impl ModelManager {
             return Err(anyhow::anyhow!("Model file is incomplete: {}", model_id));
         }
         Ok(model_path)
+    }
+
+    pub fn tinyasr_vad_path(&self) -> PathBuf {
+        self.models_dir.join(TINYASR_VAD_FILENAME)
+    }
+
+    pub fn tinyasr_para_path(&self) -> PathBuf {
+        self.models_dir.join(TINYASR_PARA_FILENAME)
+    }
+
+    /// Download shared `tinyasr` runtime assets (`silero_vad.onnx` required,
+    /// `tinypar.tpar` best-effort) into `models_dir`. Returns `Ok(false)` if
+    /// cancelled.
+    async fn ensure_tinyasr_assets(
+        &self,
+        model_id: &str,
+        cancel_token: &CancellationToken,
+    ) -> Result<bool> {
+        let _guard = tokio::select! {
+            guard = self.tinyasr_assets_download.lock() => guard,
+            _ = cancel_token.cancelled() => return Ok(false),
+        };
+        fs::create_dir_all(&self.models_dir)?;
+
+        let vad_path = self.tinyasr_vad_path();
+        if !vad_path.exists() {
+            let vad_partial = self
+                .models_dir
+                .join(format!("{}.partial", TINYASR_VAD_FILENAME));
+            match self
+                .download_http_resumable(
+                    &ProgressTarget::own(model_id),
+                    TINYASR_VAD_URL,
+                    &vad_partial,
+                    None,
+                    None,
+                    cancel_token,
+                )
+                .await?
+            {
+                HttpDownloadOutcome::Cancelled => return Ok(false),
+                HttpDownloadOutcome::Completed => {
+                    Self::decompress_gzip_atomically(&vad_partial, &vad_path)?;
+                    let _ = fs::remove_file(&vad_partial);
+                }
+            }
+        }
+
+        let para_path = self.tinyasr_para_path();
+        if !para_path.exists() {
+            let para_partial = self
+                .models_dir
+                .join(format!("{}.partial", TINYASR_PARA_FILENAME));
+            match self
+                .download_http_resumable(
+                    &ProgressTarget::own(model_id),
+                    TINYASR_PARA_URL,
+                    &para_partial,
+                    None,
+                    None,
+                    cancel_token,
+                )
+                .await
+            {
+                Ok(HttpDownloadOutcome::Cancelled) => return Ok(false),
+                Ok(HttpDownloadOutcome::Completed) => {
+                    if let Err(e) = Self::decompress_gzip_atomically(&para_partial, &para_path) {
+                        warn!(
+                            "Optional tinypar.tpar decompression failed; continuing without paragraph formatter: {:#}",
+                            e
+                        );
+                    }
+                    let _ = fs::remove_file(&para_partial);
+                }
+                Err(e) => {
+                    warn!(
+                        "Optional tinypar.tpar download failed; continuing without paragraph formatter: {:#}",
+                        e
+                    );
+                }
+            }
+        }
+
+        Ok(true)
     }
 
     /// The spoken-language detector's file, when it is fully on disk: in the
@@ -3383,5 +3675,50 @@ mod tests {
             !models.contains_key("someone/llama-7b/llama-q8.gguf"),
             "non-ASR gguf must be ignored"
         );
+    }
+
+    #[test]
+    fn test_seed_tinyasr_models_registers_all_gzipped_variants() {
+        let mut models = HashMap::new();
+        ModelManager::seed_tinyasr_models(&mut models);
+        assert_eq!(models.len(), 13);
+
+        let pt = models
+            .get("tinyasr-en-es-it-pt")
+            .expect("tinyasr romance+en seeded");
+        assert_eq!(pt.filename, "en-es-it-pt.tzf");
+        assert!(pt.supports_streaming);
+        assert!(!pt.supports_translation);
+        assert!(!pt.supports_language_detection);
+        assert!(pt.supports_language_selection);
+        assert!(matches!(
+            &pt.source,
+            ModelSource::Url { url, sha256: None } if url.ends_with("/en-es-it-pt.tzf.gz")
+        ));
+
+        let zh = models.get("tinyasr-zh").expect("tinyasr zh seeded");
+        assert_eq!(zh.supported_languages, vec!["zh".to_string()]);
+        assert!(!zh.supports_language_selection);
+    }
+
+    #[test]
+    fn test_discover_custom_models_includes_tzf_and_skips_assets() {
+        let temp_dir = TempDir::new().unwrap();
+        fs::write(temp_dir.path().join("my-custom.tzf"), b"TZF7").unwrap();
+        fs::write(temp_dir.path().join("silero_vad.onnx"), b"onnx").unwrap();
+        fs::write(temp_dir.path().join("tinypar.tpar"), b"tpar").unwrap();
+        fs::write(temp_dir.path().join("partial.tzf.partial"), b"part").unwrap();
+
+        let mut models = HashMap::new();
+        ModelManager::discover_custom_transcribe_models(temp_dir.path(), &mut models).unwrap();
+
+        let custom = models
+            .get("my-custom")
+            .expect("custom .tzf should be discovered");
+        assert!(custom.is_custom);
+        assert!(custom.is_downloaded);
+        assert!(custom.supports_streaming);
+        assert!(!custom.supports_language_detection);
+        assert_eq!(models.len(), 1);
     }
 }
