@@ -84,7 +84,9 @@ fn finish_without_text(
     input_silent: bool,
     sample_count: usize,
     stop_time: Instant,
+    session: u64,
 ) {
+    crate::cursor::restore_cursor(app, Some(session));
     if input_silent {
         warn!("The microphone sent only digital silence; nothing was transcribed");
         notices::raise(
@@ -556,7 +558,7 @@ impl ShortcutAction for TranscribeAction {
         }
 
         let binding_id = binding_id.to_string();
-        RECORDING_SESSION.fetch_add(1, Ordering::SeqCst);
+        let session = RECORDING_SESSION.fetch_add(1, Ordering::SeqCst) + 1;
         let tray_started = Instant::now();
         set_tray_state(app, TrayIconState::Recording);
         let tray_elapsed = tray_started.elapsed();
@@ -564,6 +566,9 @@ impl ShortcutAction for TranscribeAction {
         // Get the microphone mode to determine audio feedback timing
         let plan_started = Instant::now();
         let settings = get_settings(app);
+        if settings.cursor_indicator_enabled {
+            crate::cursor::show_recording_cursor(app, session);
+        }
         let is_always_on = settings.always_on_microphone;
 
         let selected_model_info = app
@@ -680,6 +685,7 @@ impl ShortcutAction for TranscribeAction {
         } else {
             // Starting failed (for example due to blocked microphone permissions).
             // Revert UI state so we don't stay stuck in the recording overlay.
+            crate::cursor::restore_cursor(app, Some(session));
             tm.cancel_stream();
             set_tray_state(app, TrayIconState::Idle);
             if let Some(err) = recording_error {
@@ -708,6 +714,9 @@ impl ShortcutAction for TranscribeAction {
 
         let stop_time = Instant::now();
         debug!("TranscribeAction::stop called for binding: {}", binding_id);
+
+        let stop_session = RECORDING_SESSION.load(Ordering::SeqCst);
+        crate::cursor::restore_cursor(app, Some(stop_session));
 
         let ah = app.clone();
         let rm = Arc::clone(&app.state::<Arc<AudioRecordingManager>>());
@@ -770,7 +779,7 @@ impl ShortcutAction for TranscribeAction {
                     // Tear down any streaming worker so its channel doesn't leak
                     // and block the next start_stream.
                     tm.cancel_stream();
-                    finish_without_text(&ah, input_silent, 0, stop_time);
+                    finish_without_text(&ah, input_silent, 0, stop_time, stop_session);
                 } else {
                     // Save WAV concurrently with transcription
                     let sample_count = samples.len();
@@ -886,7 +895,13 @@ impl ShortcutAction for TranscribeAction {
                             };
 
                             if final_text.is_empty() {
-                                finish_without_text(&ah, input_silent, sample_count, stop_time);
+                                finish_without_text(
+                                    &ah,
+                                    input_silent,
+                                    sample_count,
+                                    stop_time,
+                                    stop_session,
+                                );
                             } else {
                                 let ah_clone = ah.clone();
                                 let paste_time = Instant::now();

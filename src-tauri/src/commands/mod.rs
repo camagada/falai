@@ -205,3 +205,19 @@ pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
     crate::settings::write_settings(&app, settings);
     Ok(())
 }
+
+/// Toggle the microphone cursor indicator shown while speaking.
+#[specta::specta]
+#[tauri::command]
+pub fn change_cursor_indicator_enabled_setting(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.cursor_indicator_enabled = enabled;
+    crate::settings::write_settings(&app, settings);
+    if !enabled {
+        crate::cursor::restore_cursor(&app, None);
+    }
+    Ok(())
+}

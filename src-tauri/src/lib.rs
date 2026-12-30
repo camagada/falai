@@ -10,6 +10,7 @@ mod chinese_script;
 pub mod cli;
 mod clipboard;
 mod commands;
+mod cursor;
 pub mod engine_supervisor;
 mod helpers;
 mod input;
@@ -776,6 +777,7 @@ pub fn run(cli_args: CliArgs) {
             commands::initialize_enigo,
             commands::initialize_shortcuts,
             commands::complete_onboarding,
+            commands::change_cursor_indicator_enabled_setting,
             commands::models::get_available_models,
             commands::models::get_model_info,
             commands::models::download_model,
@@ -1199,6 +1201,13 @@ pub fn run(cli_args: CliArgs) {
     #[cfg(target_os = "macos")]
     apply_startup_activation_policy(&mut app, headless_mode);
 
+    // Ensure system cursors are restored even on unexpected panic.
+    let previous_panic_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        cursor::restore_cursor_on_exit();
+        previous_panic_hook(info);
+    }));
+
     // `app` is only used by the macOS arm.
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     app.run(|app, event| match &event {
@@ -1218,6 +1227,9 @@ pub fn run(cli_args: CliArgs) {
                 tray::recreate_tray_icon(app);
             }
             show_main_window(app);
+        }
+        tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+            cursor::restore_cursor_on_exit();
         }
         // No transcription teardown on exit: transcribe.cpp runs only in the
         // worker process, which exits by itself as soon as this process's end

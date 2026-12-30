@@ -518,6 +518,8 @@ pub struct AppSettings {
     pub keyboard_implementation: KeyboardImplementation,
     #[serde(default = "default_show_tray_icon")]
     pub show_tray_icon: bool,
+    #[serde(default = "default_cursor_indicator_enabled")]
+    pub cursor_indicator_enabled: bool,
     #[serde(default = "default_paste_delay_ms")]
     pub paste_delay_ms: u64,
     #[serde(default = "default_paste_delay_after_ms")]
@@ -718,6 +720,10 @@ fn default_app_language() -> String {
 }
 
 fn default_show_tray_icon() -> bool {
+    true
+}
+
+fn default_cursor_indicator_enabled() -> bool {
     true
 }
 
@@ -1056,6 +1062,7 @@ pub fn get_default_settings() -> AppSettings {
         airpods_mode: false,
         keyboard_implementation: KeyboardImplementation::default(),
         show_tray_icon: default_show_tray_icon(),
+        cursor_indicator_enabled: default_cursor_indicator_enabled(),
         paste_delay_ms: default_paste_delay_ms(),
         paste_delay_after_ms: default_paste_delay_after_ms(),
         reliable_paste: false,
@@ -1677,6 +1684,10 @@ mod tests {
         assert!(
             settings.long_form_chunking,
             "chunking is on for settings saved before it existed"
+        );
+        assert!(
+            settings.cursor_indicator_enabled,
+            "cursor indicator is on by default for settings saved before it existed"
         );
 
         // The 0.1 integer device index is cleared once for transcribe.cpp 0.2.

@@ -627,6 +627,10 @@
           "traditionalTw": "Tradicional (Taiwan)",
           "traditionalHk": "Tradicional (Hong Kong)"
         }
+      },
+      "cursorIndicator": {
+        "label": "Microfone no ponteiro ao falar",
+        "description": "Troca o cursor do mouse por um microfone durante a gravação e restaura assim que você para de falar."
       }
     },
     "postProcessing": {

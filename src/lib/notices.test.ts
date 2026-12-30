@@ -61,10 +61,7 @@ for (const [lang, expectedTitle] of [
 }
 
 const micReactivatedDisplay = noticeDisplay("MicrophoneReactivated");
-assert.equal(
-  micReactivatedDisplay.title,
-  "errors.microphoneReactivatedTitle",
-);
+assert.equal(micReactivatedDisplay.title, "errors.microphoneReactivatedTitle");
 assert.ok(
   typeof micReactivatedDisplay.explanation === "function",
   "MicrophoneReactivated must provide an explanation",

@@ -627,6 +627,10 @@
           "traditionalTw": "Hagyományos (Tajvan)",
           "traditionalHk": "Hagyományos (Hongkong)"
         }
+      },
+      "cursorIndicator": {
+        "label": "Microphone on pointer while speaking",
+        "description": "Replaces the mouse pointer with a microphone icon while recording and restores it as soon as you stop speaking."
       }
     },
     "postProcessing": {

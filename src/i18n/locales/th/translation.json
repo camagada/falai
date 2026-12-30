@@ -627,6 +627,10 @@
           "traditionalTw": "จีนตัวเต็ม (ไต้หวัน)",
           "traditionalHk": "จีนตัวเต็ม (ฮ่องกง)"
         }
+      },
+      "cursorIndicator": {
+        "label": "Microphone on pointer while speaking",
+        "description": "Replaces the mouse pointer with a microphone icon while recording and restores it as soon as you stop speaking."
       }
     },
     "postProcessing": {
