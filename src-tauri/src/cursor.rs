@@ -579,8 +579,8 @@ fn activate_windows_cursor() -> Result<(), String> {
         DIB_RGB_COLORS, HBITMAP,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CopyIcon, CreateIconIndirect, DestroyIcon, SetSystemCursor, ICONINFO, OCR_APPSTARTING,
-        OCR_HAND, OCR_IBEAM, OCR_NORMAL, OCR_WAIT,
+        CopyIcon, CreateIconIndirect, DestroyIcon, SetSystemCursor, HCURSOR, ICONINFO,
+        OCR_APPSTARTING, OCR_HAND, OCR_IBEAM, OCR_NORMAL, OCR_WAIT,
     };
 
     unsafe {
@@ -634,7 +634,7 @@ fn activate_windows_cursor() -> Result<(), String> {
 
         for id in [OCR_NORMAL, OCR_IBEAM, OCR_HAND, OCR_WAIT, OCR_APPSTARTING] {
             if let Ok(copy) = CopyIcon(base_cursor) {
-                if let Err(err) = SetSystemCursor(copy.into(), id) {
+                if let Err(err) = SetSystemCursor(HCURSOR(copy.0), id) {
                     let _ = DestroyIcon(copy);
                     warn!("SetSystemCursor({:?}) failed: {err}", id);
                 }
